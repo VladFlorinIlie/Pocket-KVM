@@ -40,7 +40,10 @@ import java.util.concurrent.ConcurrentHashMap
 sealed interface JanusEvent {
     data class Features(val features: JanusFeatures) : JanusEvent
     data class Offer(val sdp: String) : JanusEvent
-    /** One of Janus's own addresses. PiKVM runs Janus in "full trickle" mode, so none are in the offer. */
+    /**
+     * One of Janus's own addresses. PiKVM runs Janus in "full trickle" mode, so none are in the offer.
+     * A busy Janus sends the first ones without [mid]; WebRTC then goes by [index].
+     */
     data class Candidate(val mid: String?, val index: Int, val sdp: String) : JanusEvent
     data object Started : JanusEvent
     data object Stopped : JanusEvent

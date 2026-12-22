@@ -35,6 +35,11 @@ class JanusTest {
         assertEquals(listOf(JanusEvent.Candidate("v", 0, "candidate:1 1 udp 2015363327 10.0.0.5 20012 typ host")), got)
     }
 
+    @Test fun `an address without the name of its media line still counts`() {
+        janus.receive("""{"janus":"trickle","session_id":1,"sender":2,"candidate":{"sdpMLineIndex":0,"candidate":"candidate:1 1 udp 2015363327 10.0.0.5 20012 typ host"}}""")
+        assertEquals(listOf(JanusEvent.Candidate(null, 0, "candidate:1 1 udp 2015363327 10.0.0.5 20012 typ host")), got)
+    }
+
     @Test fun `noise is ignored`() {
         listOf("", "[]", "{}", """{"janus":"ack","transaction":"t9"}""", """{"janus":"webrtcup"}""", """{"janus":"event"}""").forEach(janus::receive)
         assertTrue(got.isEmpty())

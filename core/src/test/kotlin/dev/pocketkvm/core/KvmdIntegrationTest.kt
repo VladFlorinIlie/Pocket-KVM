@@ -245,7 +245,8 @@ class KvmdIntegrationTest {
         assertEquals("audio is two-way, video is not", listOf("sendonly", "sendrecv"), Regex("a=(sendonly|sendrecv)").findAll(sdp).map { it.groupValues[1] }.toList())
         // Janus has nothing to connect to unless we answer, but it announces its own addresses right away
         val c = withTimeout(5000) { address.await() }
-        assertTrue("$c", c.sdp.startsWith("candidate:") && c.mid == "v")
+        // When busy, it does so before it knows the name of the media line, and gives only the number
+        assertTrue("$c", c.sdp.startsWith("candidate:") && (c.mid ?: "v") == "v" && c.index == 0)
         janus.close()
     }
 
