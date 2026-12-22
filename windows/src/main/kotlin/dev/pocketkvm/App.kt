@@ -29,6 +29,15 @@ import kotlinx.coroutines.launch
 import java.awt.Point
 import java.awt.Rectangle
 
+/**
+ * Where a grabbed pointer waits: where the user clicked, but far enough from the edges that a fast movement isn't cut short there.
+ * Not simply the middle, because the floating keyboard could be there and would get the clicks.
+ */
+internal fun roomToMove(click: Point, area: Rectangle): Point {
+    fun keepOff(v: Int, from: Int, size: Int): Int { val room = minOf(300, size / 3); return v.coerceIn(from + room, from + size - room) }
+    return Point(keepOff(click.x, area.x, area.width), keepOff(click.y, area.y, area.height))
+}
+
 object AppVersion { val name: String = AppVersion::class.java.getResource("/version.txt")?.readText()?.trim() ?: "development" }
 
 /** What outlives any window: the stores, the connection, and the keyboard. */
@@ -132,11 +141,14 @@ class PocketApp {
     val grabbed: StateFlow<Boolean> = _grabbed
     private var grabJob: Job? = null
 
-    fun grabMouse(window: () -> Rectangle?) {
+    /** Measures how far the mouse pushes the hidden pointer from one spot, and puts it back there each time. [picture] is seen from the pointer. */
+    fun grabMouse(picture: Rectangle) {
         if (_grabbed.value) return
-        val at: Point = Desktop.pointer()
+        val area = Desktop.pointer().let { Rectangle(picture.x + it.x, picture.y + it.y, picture.width, picture.height) }
+        val at = roomToMove(Desktop.pointer(), area)
         _grabbed.value = true
-        Desktop.confinePointer(window())
+        Desktop.confinePointer(area)
+        Desktop.movePointer(at.x, at.y)
         _session.value?.notice(if (settings.flow.value.appShortcuts) "Ctrl Alt Shift Z releases the mouse" else "Switch to another window to release the mouse")
         grabJob = scope.launch(Dispatchers.IO) {
             while (true) {

@@ -30,6 +30,17 @@ class PartsTest {
     @get:Rule val tmp = TemporaryFolder()
     private val folder get() = tmp.root.toPath()
 
+    @Test fun `a grabbed mouse has room in every direction`() {
+        val area = java.awt.Rectangle(-1920, 100, 1200, 900)
+        fun at(x: Int, y: Int) = roomToMove(java.awt.Point(x, y), area).let { it.x to it.y }
+        assertEquals("the click itself, when there is room", -1300 to 500, at(-1300, 500))
+        assertEquals(-1620 to 400, at(-1920, 100))
+        assertEquals(-1020 to 700, at(-721, 999))
+        val small = java.awt.Rectangle(0, 0, 300, 90)
+        assertEquals(200 to 30, roomToMove(java.awt.Point(299, 0), small).let { it.x to it.y })
+        assertEquals(0 to 0, roomToMove(java.awt.Point(0, 0), java.awt.Rectangle(0, 0, 1, 1)).let { it.x to it.y })
+    }
+
     @Test fun `sizes and titles`() {
         assertEquals("790 MB", size(828375040))
         assertEquals("7.1 GB", size(7654604800))

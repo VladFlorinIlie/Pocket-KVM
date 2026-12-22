@@ -108,7 +108,8 @@ class Hooks(
     val leave: () -> Unit = {},
     val editDevice: () -> Unit = {},
     val trust: (String) -> Unit = {},
-    val grabMouse: () -> Unit = {},
+    /** Gets the picture's place on the screen, measured from the pointer. */
+    val grabMouse: (java.awt.Rectangle) -> Unit = {},
     val fullScreen: () -> Unit = {},
     val mini: () -> Unit = {},
     /** Makes the window just big enough to show the picture at its own size. */

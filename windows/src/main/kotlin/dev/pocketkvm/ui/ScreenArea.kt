@@ -62,6 +62,7 @@ import kotlinx.coroutines.flow.update
 import java.awt.Cursor
 import java.awt.GraphicsEnvironment
 import java.awt.Point
+import java.awt.Rectangle
 import java.awt.RenderingHints
 import java.awt.Toolkit
 import java.awt.image.BufferedImage
@@ -111,7 +112,7 @@ object Pointers {
 }
 
 /** Passes the mouse on. In relative mode only buttons and wheel, and only while the pointer is [grabbed]; whoever grabbed it sends the movement. */
-private fun Modifier.hostMouse(kvm: Kvm, view: MutableStateFlow<ViewState>, grabbed: () -> Boolean, grab: () -> Unit, touched: () -> Unit): Modifier = pointerInput(kvm) {
+private fun Modifier.hostMouse(kvm: Kvm, view: MutableStateFlow<ViewState>, grabbed: () -> Boolean, grab: (Rectangle) -> Unit, touched: () -> Unit): Modifier = pointerInput(kvm) {
     val notches = Notches()
     var down = emptySet<MouseButton>()
     awaitPointerEventScope {
@@ -140,7 +141,7 @@ private fun Modifier.hostMouse(kvm: Kvm, view: MutableStateFlow<ViewState>, grab
                     if (b.isForwardPressed) add(MouseButton.FORWARD)
                 }
                 if (!absolute && !grabbed()) {
-                    if (now.isNotEmpty() && down.isEmpty()) grab()
+                    if (now.isNotEmpty() && down.isEmpty()) grab(Rectangle(-first.position.x.toInt(), -first.position.y.toInt(), size.width, size.height))
                     down = now
                 } else {
                     (down - now).forEach { kvm.input.button(it, false) }
@@ -157,7 +158,7 @@ private fun Modifier.hostMouse(kvm: Kvm, view: MutableStateFlow<ViewState>, grab
 
 @Composable
 fun ScreenArea(
-    kvm: Kvm, view: MutableStateFlow<ViewState>, video: @Composable (Modifier) -> Unit, grabbed: Boolean = false, grab: () -> Unit = {},
+    kvm: Kvm, view: MutableStateFlow<ViewState>, video: @Composable (Modifier) -> Unit, grabbed: Boolean = false, grab: (Rectangle) -> Unit = {},
     modifier: Modifier = Modifier, interactive: Boolean = true,
 ) {
     val media by kvm.media.collectAsState()
@@ -201,7 +202,7 @@ fun ScreenArea(
                         },
                         overrideDescendants = false,
                     )
-                    .hostMouse(kvm, view, { isGrabbed }, { onGrab() }) { focus.clearFocus() },
+                    .hostMouse(kvm, view, { isGrabbed }, { onGrab(it) }) { focus.clearFocus() },
             ),
     ) {
         val p = v.viewport

@@ -305,7 +305,7 @@ private fun MainWindow(app: PocketApp, s: ActiveSession?, shown: Boolean, toFron
 
         val files = remember { SystemFilePicker { window } }
         CompositionLocalProvider(LocalFiles provides files) {
-            PocketTheme { Surface(Modifier.fillMaxSize()) { Pages(app, s, isFullScreen, grabbed, ::toggleFullScreen, mini, ::fitWindow) { app.grabMouse { Desktop.bounds(window) } } } }
+            PocketTheme { Surface(Modifier.fillMaxSize()) { Pages(app, s, isFullScreen, grabbed, ::toggleFullScreen, mini, ::fitWindow) { app.grabMouse(it) } } }
         }
     }
 }
@@ -324,7 +324,7 @@ private fun onScreen(p: WindowPlace): Boolean {
 
 @Composable
 private fun Pages(
-    app: PocketApp, s: ActiveSession?, isFullScreen: Boolean, grabbed: Boolean, fullScreen: () -> Unit, mini: () -> Unit, fitWindow: () -> Unit, grab: () -> Unit,
+    app: PocketApp, s: ActiveSession?, isFullScreen: Boolean, grabbed: Boolean, fullScreen: () -> Unit, mini: () -> Unit, fitWindow: () -> Unit, grab: (java.awt.Rectangle) -> Unit,
 ) {
     val devices by app.devices.devices.collectAsState()
     val settings by app.settings.flow.collectAsState()

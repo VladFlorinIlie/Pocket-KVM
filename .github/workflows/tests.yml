@@ -79,6 +79,9 @@ jobs:
       - name: Start it for a moment
         shell: pwsh
         run: scripts/check-program.ps1 "windows/build/windows/program/Pocket KVM/Pocket KVM.exe"
+      - name: Stop Gradle, or its open files can't be kept for the next run
+        if: always()
+        run: ./gradlew.bat --stop
       - name: Keep the reports of a failed run
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
