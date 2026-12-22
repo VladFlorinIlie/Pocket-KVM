@@ -4,7 +4,7 @@ Three modules, all Kotlin:
 
 - **`core`** is PiKVM's protocol, input handling, state and macros. It knows neither Android nor Windows, is used by both apps, and is tested on any computer, also against PiKVM's real server.
 - **`android`** is the Android app: screens (Jetpack Compose), video, sound, camera, storage, the service.
-- **`windows`** is the Windows app: the window (Compose for Desktop), video, sound, camera, storage, keyboard capture, the tray.
+- **`desktop`** is the app for Windows and Linux: the window (Compose for Desktop), video, sound, camera, storage, the tray, and what only Windows allows, such as taking the keyboard.
 
 A fix in the protocol belongs in `core`. The two apps' screens look alike and share many names, but are separate code: one is
 for fingers and Android's life cycle, the other for a mouse and several windows.
@@ -21,11 +21,13 @@ for fingers and Android's life cycle, the other for a mouse and several windows.
 | `core/Janus` | Signalling for PiKVM's WebRTC plugin |
 | `core/Macro` | Scripts in the web interface's format |
 | `core/VideoSockets` | The other two video streams |
+| `core/FatImage` | Makes a USB stick image out of files, while it is being uploaded |
 
 - **Janus trickles.** PiKVM's addresses arrive after the offer, or before we have processed it, so early ones wait in a queue.
-- **A new offer for every change.** Turning the microphone on, or the computer opening the webcam, means reconnecting the media. The web interface does the same. Muting on Windows only silences the track.
+- **A new offer for every change.** Turning the microphone on, or the computer opening the webcam, means reconnecting the media. The web interface does the same. Muting on a PC only silences the track.
 - **Stereo** needs `stereo=1` added to our answer.
 - **The camera must match exactly.** PiKVM throws away frames that aren't the size the computer asked for, and it reads that size from the stream, which works only with H.264's Baseline profile. Both apps crop and scale every frame themselves, and keep WebRTC's own scaling out.
+- **Closing sends what is waiting first**, such as the release of held keys. Only broken connections are cut off.
 - `KeyTable.kt` is generated from kvmd's `keymap.csv`.
 
 ## Android
@@ -52,7 +54,7 @@ for fingers and Android's life cycle, the other for a mouse and several windows.
 - **Late timers.** When the phone is busy, a finger may already have lifted when the hold timer fires. `ScreenArea` checks for waiting events first, otherwise clicks turn into right clicks.
 - **`org.jni_zero` must survive shrinking** or the release build crashes as WebRTC loads. `scripts/check-apk.sh` checks that.
 
-## Windows
+## Desktop
 
 Runs on Java 21, which the program brings along.
 
@@ -74,12 +76,14 @@ Runs on Java 21, which the program brings along.
 | `media/VideoScreen` | Holds the newest frame and draws it in any window |
 | `media/Hardware`, `Webcam` | Which devices there are; the camera's frames |
 | `system/KeyGate` | Decides which computer gets a key. Knows nothing of Windows, so it is tested without it |
-| `system/KeyboardHook`, `Desktop` | The calls to Windows |
+| `system/KeyboardHook`, `RawMouse`, `Desktop` | The calls to Windows. On Linux, keys come from the window, and movement from the pointer |
 | `ui` | Screens and panels. They know only `Kvm`, so tests and screenshots use a fake one |
 
 - **Alt Tab in a window** is awkward, because Alt has already gone to the other computer, and been hidden from Windows, when Tab arrives. `KeyGate` releases it over there and presses it here, marked so the hook lets it pass.
 - **AltGr** arrives from Windows as Ctrl plus AltGr. The Ctrl is invented and gets dropped.
 - **What the WebRTC library hands out has to be given back.** Every video frame must be released, or memory grows by 40 MB a second at 720p. Tracks can't be freed while a sender or transceiver object is still held. Clean-up runs on one thread, step by step, and the video loop survives errors as well as exceptions.
+- **A grabbed mouse** is read directly from the device, so that nothing gets lost and Windows adds no acceleration of its own. The hidden pointer stays on one spot. Where that isn't possible, the pointer is put back after each movement, which is why that spot keeps away from the edges.
+- **What Windows calls must stay alive.** Java may clear away a callback that nothing in Java uses any more. `KeyboardHook` holds on to its own until the hook is gone.
 - **WebRTC picks sound devices by itself** while it starts, so ours are set after that.
-- **Machine code lies next to the program** in `native`, not inside jars, so nothing is unpacked into temporary folders at start. The paths are Java options in `windows/build.gradle.kts`.
+- **Machine code lies next to the program** in `native`, not inside jars, so nothing is unpacked into temporary folders at start. The paths are Java options in `desktop/build.gradle.kts`.
 - **Two halves of Compose use the same file names.** The build renames one of them, because jpackage wants everything in one folder.

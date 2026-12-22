@@ -35,17 +35,23 @@ keyPassword=...
 Git ignores both files. **Back them up somewhere safe.** If you lose the key, everyone has to uninstall the app before they
 can install your next version.
 
-## Windows
+## Windows and Linux
 
-| Command | Result, in `windows\build\windows` |
+`jpackage` builds only for the system it runs on, so the same commands give a Windows program on Windows and a Linux program on
+Linux. The results are in `desktop/build/windows` or `desktop/build/linux`.
+
+| Command | Result |
 |---|---|
-| `gradlew :windows:run` | Starts the app without building a program |
-| `gradlew :windows:program` | `program\Pocket KVM\Pocket KVM.exe`, with its own small Java |
-| `gradlew :windows:portableZip` | The same as a zip, in `release` |
-| `gradlew :windows:installer` | The installer, in `release`. Needs the [WiX Toolset 3](https://github.com/wixtoolset/wix3/releases) in `PATH` |
+| `./gradlew :desktop:run` | Starts the app without building a program |
+| `./gradlew :desktop:program` | The program as a folder in `program`, with its own small Java |
+| `./gradlew :desktop:portable` | The same in one file, in `release`: a `.zip` or a `.tar.gz` |
+| `./gradlew :desktop:installer` | The installer, in `release`: an `.msi` or a `.deb` |
 
-Add `-PappVersionName=1.2.0` to set the version. All but the first have to run on Windows, because `jpackage` builds only for
-the system it runs on.
+Add `-PappVersionName=1.2.0` to set the version. For the `.msi` you need the
+[WiX Toolset 3](https://github.com/wixtoolset/wix3/releases) in `PATH`, for the `.deb` the packages `fakeroot` and `binutils`.
+
+For a Linux version that others can use, build with [Temurin](https://adoptium.net). A distribution's own Java ties the program to
+that distribution's libraries.
 
 SmartScreen warns when somebody runs a new download without a code signing certificate. A certificate costs money every year;
 open source projects can apply for a free one at [SignPath](https://signpath.org). The app works the same without.
@@ -56,16 +62,16 @@ open source projects can apply for a free one at [SignPath](https://signpath.org
 
 | Tag | Releases |
 |---|---|
-| `release-1.2.0` | Both apps |
+| `release-1.2.0` | Everything |
 | `android-release-1.2.0` | Only the Android app |
-| `windows-release-1.2.0` | Only the Windows app |
+| `desktop-release-1.2.0` | Only the Windows and Linux versions. `windows-release-1.2.0` or `linux-release-1.2.0` for just one |
 
 ```sh
 git tag release-1.2.0
 git push origin release-1.2.0
 ```
 
-It tests, builds and publishes the files with checksums. If one of the two apps fails, nothing is published. The version comes
+It tests, builds and publishes the files with checksums. If one of them fails, nothing is published. The version comes
 from the numbers in the tag, and Android's internal version code from the number of commits.
 
 The Android app needs its key. Once, under **Settings › Secrets and variables › Actions**, add:
@@ -75,7 +81,7 @@ The Android app needs its key. Once, under **Settings › Secrets and variables 
 | `KEYSTORE_BASE64` | The output of `base64 -w0 release.jks`. In PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\release.jks"))` |
 | `KEYSTORE_PASSWORD` | The password in `keystore.properties` |
 
-The key's alias has to be `pocketkvm`, and key and keystore have to share the password. The Windows app needs no secrets.
+The key's alias has to be `pocketkvm`, and key and keystore have to share the password. The desktop app needs no secrets.
 
 ## Tests and what they cost
 

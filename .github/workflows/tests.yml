@@ -73,12 +73,12 @@ jobs:
           java-version: 21
           cache: gradle
       - name: Tests
-        run: ./gradlew.bat :core:test :windows:test
+        run: ./gradlew.bat :core:test :desktop:test
       - name: Build the program
-        run: ./gradlew.bat :windows:program
+        run: ./gradlew.bat :desktop:program
       - name: Start it for a moment
         shell: pwsh
-        run: scripts/check-program.ps1 "windows/build/windows/program/Pocket KVM/Pocket KVM.exe"
+        run: scripts/check-program.ps1 "desktop/build/windows/program/Pocket KVM/Pocket KVM.exe"
       - name: Stop Gradle, or its open files can't be kept for the next run
         if: always()
         run: ./gradlew.bat --stop
@@ -91,7 +91,7 @@ jobs:
           retention-days: 5
 
   pikvm:
-    name: against PiKVM's server
+    name: against PiKVM's server, and Linux
     if: >-
       github.event_name == 'push' ||
       (github.event.pull_request.head.repo.full_name != github.repository && github.event.repository.visibility == 'public')
@@ -105,7 +105,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Windows forgets that these are programs
-        run: chmod +x gradlew testing/*.sh
+        run: chmod +x gradlew scripts/*.sh testing/*.sh
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -115,10 +115,14 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq python3-venv gcc make pkg-config ffmpeg nginx-light janus janus-dev ttyd tesseract-ocr openssl \
-            pulseaudio pulseaudio-utils libgl1 libfontconfig1 libgbm1 libxtst6 libxdamage1 libxcomposite1 libxrandr2 \
+            pulseaudio pulseaudio-utils libgl1 libfontconfig1 libgbm1 libxtst6 libxdamage1 libxcomposite1 libxrandr2 xvfb x11-utils \
             libasound2-dev libspeexdsp-dev libopus-dev libglib2.0-dev libjansson-dev fonts-dejavu-core
           sudo systemctl stop nginx janus ttyd || true
       - run: testing/run-integration.sh
+      - name: Build the Linux program
+        run: ./gradlew :desktop:program
+      - name: Start it for a moment
+        run: xvfb-run -a scripts/check-program.sh desktop/build/linux/program/PocketKVM/bin/PocketKVM
       - name: Show the server logs of a failed run
         if: failure()
         run: tail -n 60 /tmp/pocketkvm-test/*.log

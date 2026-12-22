@@ -65,8 +65,6 @@ class KvmSession(
     fun stop() {
         job?.cancel()
         job = null
-        ws?.close(1000, null)
-        ws = null
         _link.value = Link.Stopped
     }
 
@@ -137,10 +135,12 @@ class KvmSession(
     private suspend fun runSocket(onOpen: () -> Unit): Unit = coroutineScope {
         val closed = CompletableDeferred<Unit>()
         val events = Channel<Pair<String, JsonObject>>(Channel.UNLIMITED)
+        val opened = CompletableDeferred<Unit>()
         val alive = MutableStateFlow(0)
         val socket = client.patient.newWebSocket(client.request("api/ws"), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 ws = webSocket
+                opened.complete(Unit)
                 onOpen()
                 _link.value = Link.Online
             }
@@ -160,11 +160,15 @@ class KvmSession(
         })
         val reader = launch { for ((type, event) in events) _state.update { reducer.reduce(it, type, event) } }
         val pinger = launch {
+            // The certificate and login are checked by now, so this is only a server that takes the call and then says nothing
+            if (withTimeoutOrNull(OPEN_MS) { opened.await() } == null) {
+                closed.completeExceptionally(java.io.IOException("PiKVM doesn't answer"))
+                return@launch
+            }
             var seen = -1
             var missed = 0
             while (isActive) {
                 delay(1000)
-                if (ws !== socket) continue
                 missed = if (alive.value != seen) 0 else missed + 1
                 seen = alive.value
                 if (missed >= MISSED_PONGS) {
@@ -174,14 +178,20 @@ class KvmSession(
                 socket.send(HidProtocol.PING.toByteString())
             }
         }
+        var stopped = true
         try {
             closed.await()
+            stopped = false
+        } catch (e: Exception) {
+            stopped = e is CancellationException
+            throw e
         } finally {
             reader.cancel()
             pinger.cancel()
             events.close()
+            // Closing first sends what is still waiting, such as the release of held keys. A broken connection is just dropped.
+            if (!(stopped && ws === socket && socket.close(1000, null))) socket.cancel()
             if (ws === socket) ws = null
-            socket.cancel()
         }
     }
 
@@ -191,5 +201,5 @@ class KvmSession(
         true
     } ?: false
 
-    private companion object { const val MISSED_PONGS = 10 }
+    private companion object { const val MISSED_PONGS = 10; const val OPEN_MS = 30_000L }
 }

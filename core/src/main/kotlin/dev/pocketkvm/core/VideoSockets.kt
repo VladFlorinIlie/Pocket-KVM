@@ -5,6 +5,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -26,8 +27,10 @@ class DirectVideo(private val client: KvmClient) {
     /** Runs until cancelled or the connection breaks. [onFrame] gets each frame and whether it is a keyframe. */
     suspend fun run(onFrame: (ByteString, Boolean) -> Unit): Unit = coroutineScope {
         val closed = CompletableDeferred<Unit>()
+        val opened = CompletableDeferred<Unit>()
         val missed = AtomicInteger()
         val socket = client.patient.newWebSocket(client.request("api/media/ws"), object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) { opened.complete(Unit) }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val o = runCatching { KvmJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
                 if (o["event_type"]?.jsonPrimitive?.contentOrNull != "media") return
@@ -53,6 +56,8 @@ class DirectVideo(private val client: KvmClient) {
         })
         ws = socket
         val pinger = launch {
+            // Connecting over a slow link can take longer than an answer may later
+            if (withTimeoutOrNull(OPEN_MS) { opened.await() } == null) closed.completeExceptionally(IOException("Video doesn't start"))
             while (isActive) {
                 delay(1000)
                 if (missed.incrementAndGet() > 6) closed.completeExceptionally(IOException("Video stopped responding"))
@@ -69,6 +74,8 @@ class DirectVideo(private val client: KvmClient) {
     }
 
     fun requestKeyframe() { ws?.send(byteArrayOf(1).toByteString()) }
+
+    private companion object { const val OPEN_MS = 30_000L }
 }
 
 /** Splits uStreamer's `multipart/x-mixed-replace` stream into JPEG images. */

@@ -19,7 +19,7 @@
 The WebRTC library comes as a ready-made binary from Maven Central. It is the only native code in the app. Everything else is
 built from source or is Java/Kotlin bytecode from Maven Central, Google's repository, and JitPack (Termux only).
 
-## Windows
+## Windows and Linux
 
 | | License | What for |
 |---|---|---|
@@ -28,10 +28,11 @@ built from source or is Java/Kotlin bytecode from Maven Central, Google's reposi
 | [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform), Material icons | Apache-2.0 | The interface |
 | [Skia](https://skia.org) as [Skiko](https://github.com/JetBrains/skiko) | BSD-3-Clause; Apache-2.0 | Drawing |
 | [JediTerm](https://github.com/JetBrains/jediterm) | LGPL-3.0 | The terminal |
-| [JNA](https://github.com/java-native-access/jna) | Apache-2.0 or LGPL-2.1 | Calling Windows |
+| [JNA](https://github.com/java-native-access/jna) | Apache-2.0 or LGPL-2.1 | Calling the system |
 | [SLF4J](https://www.slf4j.org) | MIT | Required by JediTerm |
 | [OpenJDK](https://openjdk.org) | GPL-2.0 with Classpath Exception | The Java that comes with the program |
-| Microsoft Visual C++ runtime | [Microsoft's terms for redistribution](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution) | Needed by FFmpeg's connection to Java |
+| libva, libdrm | MIT | Needed by FFmpeg, Linux only |
+| Microsoft Visual C++ runtime | [Microsoft's terms for redistribution](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution) | Needed by FFmpeg's connection to Java, Windows only |
 
 Machine code comes ready-made from Maven Central and lies in the program's `native` folder. The rest is built from source or is
 Java bytecode from Maven Central, Google's repository, and JetBrains' repository (JediTerm only).

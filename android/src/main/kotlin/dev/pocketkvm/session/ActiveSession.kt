@@ -37,6 +37,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -108,13 +110,15 @@ class ActiveSession(
     override val lastCall: StateFlow<LastCall?> = _lastCall
     override fun dismissLastCall() { _lastCall.value = null }
 
+    private val videoJob: Job
+
     init {
         // Connecting must never put someone on camera by itself
         settingsStore.update { it.copy(mic = false, camera = false) }
         session.start()
         scope.launch { macroStore.macros.collect { list -> _macros.update { it.copy(saved = list) } } }
         scope.launch { settings.map { if (it.sound) it.volume else 0 }.distinctUntilChanged().collect(webrtc::setVolume) }
-        scope.launch { runVideo() }
+        videoJob = scope.launch { runVideo() }
         // PiKVM forgets what is held down when the connection drops, and so must we
         scope.launch { link.collect { if (it != Link.Online) input.releaseAll() } }
     }
@@ -174,7 +178,8 @@ class ActiveSession(
         input.releaseAll()
         session.stop()
         scope.launch {
-            delay(300) // Lets the last key releases and Janus's goodbye go out
+            // Frees the microphone and camera at once, and says goodbye to Janus
+            withTimeoutOrNull(3000) { videoJob.cancelAndJoin() }
             scope.cancel()
         }
     }

@@ -6,8 +6,8 @@
 | Android: screens and settings | `./gradlew :android:testDebugUnitTest` | Android SDK |
 | Android: screenshots into `android/screenshots` | `./gradlew :android:recordRoborazziDebug` | Android SDK |
 | Android: a finished APK | `scripts/check-apk.sh <apk>` | Android SDK |
-| Windows: screens, keyboard routing, storage, terminal, and screenshots into `windows/screenshots` | `./gradlew :windows:test` | JDK 21 |
-| Windows: the system's own functions, such as hook, hotkey, encryption, media libraries | `gradlew :windows:test` | On Windows; skipped elsewhere |
+| Desktop: screens, keyboard routing, storage, terminal, and screenshots into `desktop/screenshots` | `./gradlew :desktop:test` | JDK 21 |
+| Windows: the system's own functions, such as hook, hotkey, encryption, media libraries | `gradlew :desktop:test` | On Windows; skipped elsewhere |
 | Windows: the finished program | `scripts\check-program.ps1 <exe>` | Windows |
 | Both against PiKVM's real server code | `testing/run-integration.sh` | Linux, see below |
 
@@ -22,9 +22,9 @@ them. Log in at https://localhost:8443 with `admin` / `admin`, from an app or a 
 It needs Debian or Ubuntu, also inside WSL 2, and the packages listed at the top of the script. The first start downloads and
 builds PiKVM's parts at a known version; set `KVMD_REF` and `USTREAMER_REF` to `master` to try the newest.
 
-`testing/run-integration.sh` tests `core` against it, which both apps use, and then the whole Windows app: colours in the picture,
+`testing/run-integration.sh` tests `core` against it, which both apps use, and then the whole desktop app: colours in the picture,
 the tone in the computer's sound, a tone sent through the microphone and its silence when muted, the size and profile of every
-webcam frame, files, the terminal, and that memory stays level. `testing/sound.sh` gives it a virtual loudspeaker and microphone.
+webcam frame, files, the USB stick made of files, the terminal, and that memory stays level. `testing/sound.sh` gives it a virtual loudspeaker and microphone.
 
 | To | Do |
 |---|---|
@@ -35,7 +35,7 @@ webcam frame, files, the terminal, and that memory stays level. `testing/sound.s
 | Go easy on a slow emulator | `KVMD_TEST_LIGHT=1 testing/up.sh` |
 | Hear the microphone | It is written to `/tmp/pocketkvm-test/mic.raw`: `ffplay -f s16le -ar 48000 -ch_layout stereo mic.raw` |
 | Play a computer that opens the webcam | `testing/.kvmd/hostcam 1280 720 30 60 cam.h264` |
-| Run the Windows app on Linux, for development | `./gradlew :windows:run`. The keyboard hook, mute shortcut and some others exist only on Windows |
+| Run the desktop app without packaging it | `./gradlew :desktop:run`. On Windows it also takes the keyboard |
 
 From an Android emulator the address is `https://10.0.2.2:8443`.
 

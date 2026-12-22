@@ -3,7 +3,7 @@
 [![Tests](https://github.com/VladFlorinIlie/Pocket-KVM/actions/workflows/tests.yml/badge.svg)](https://github.com/VladFlorinIlie/Pocket-KVM/actions/workflows/tests.yml)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 
-Open source apps for controlling a computer through [PiKVM](https://pikvm.org), for Android and Windows. They do what
+Open source apps for controlling a computer through [PiKVM](https://pikvm.org), for Android, Windows and Linux. They do what
 PiKVM's web interface does: on a phone or tablet built for fingers, on a PC in a real window that gets every key.
 
 They talk only to your PiKVM. No account, no cloud, no ads, no analytics.
@@ -28,12 +28,13 @@ They talk only to your PiKVM. No account, no cloud, no ads, no analytics.
 - **PiKVM Switch**: ports, EDIDs, colours.
 - **Also**: shortcuts, macros that work in the web interface too, terminal, live log, health warnings.
 
-| Only on Android | Only on Windows |
+| Only on Android | Only on a PC |
 |---|---|
-| A touchpad with real buttons, or tap right on the picture | The Windows key and Alt Tab reach the other computer |
+| A touchpad with real buttons, or tap right on the picture | The Windows key and Alt Tab reach the other computer (Windows) |
 | Your phone's keyboard, plus the keys it lacks | Stays in the tray with the window closed |
 | Floating window over other apps | Small window on top of others |
-| Fingerprint lock | Mute shortcut that works in every program |
+| Fingerprint lock | Mute shortcut that works in every program (Windows) |
+| | Drop files on the window and they arrive as a USB stick |
 
 The full list, next to the web interface, is in [docs/FEATURES.md](docs/FEATURES.md).
 
@@ -48,6 +49,9 @@ You need a PiKVM. Microphone and camera need it to be set up for [audio](https:/
 **Windows 10 or 11, 64-bit:** the `.msi` installs the app for your account, the `portable.zip` runs from any folder. Windows may
 say it protected your PC, because the program isn't signed with a paid certificate: **More info › Run anyway**.
 
+**Linux, 64-bit, from about 2022 on:** the `.deb` is for Debian, Ubuntu and their relatives. On anything else unpack the
+`linux-x64.tar.gz` anywhere and start `PocketKVM/bin/PocketKVM`.
+
 Then add your PiKVM's address and login, and connect. The first time, the app shows the certificate's fingerprint. To check
 it, run this on the PiKVM:
 
@@ -55,7 +59,7 @@ it, run this on the PiKVM:
 openssl x509 -in /etc/kvmd/nginx/ssl/server.crt -noout -fingerprint -sha256
 ```
 
-How to use everything: guide for [Android](docs/GUIDE-ANDROID.md), guide for [Windows](docs/GUIDE-WINDOWS.md).
+How to use everything: guide for [Android](docs/GUIDE-ANDROID.md), guide for [Windows and Linux](docs/GUIDE-DESKTOP.md).
 
 ## Away from home
 
@@ -65,14 +69,14 @@ connection. Sound, microphone and camera work only over WebRTC.
 
 ## Trust
 
-Passwords are encrypted by Android or Windows, and certificates are pinned. What is protected and what isn't:
+Passwords are encrypted, and certificates are pinned. What is protected and what isn't:
 [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Build it yourself
 
 ```sh
 ./gradlew :android:assembleRelease     # needs JDK 21 and the Android SDK
-gradlew :windows:program               # needs JDK 21, on Windows
+./gradlew :desktop:program             # needs JDK 21; for the system it runs on
 ```
 
 Signing and releases are explained in [docs/BUILDING.md](docs/BUILDING.md), the code's layout in

@@ -1,7 +1,7 @@
 # Tests, builds and publishes the apps when a tag containing "release" is pushed:
-#   release-1.2.0            both apps
+#   release-1.2.0            everything
 #   android-release-1.2.0    only the Android app
-#   windows-release-1.2.0    only the Windows app
+#   desktop-release-1.2.0    only the Windows and Linux versions; windows- or linux-release for just one
 # The Android app needs two repository secrets, see docs/BUILDING.md. Only people who can push tags can start this.
 name: Release
 
@@ -34,7 +34,7 @@ jobs:
 
   android:
     needs: version
-    if: ${{ !contains(github.ref_name, 'windows') }}
+    if: ${{ !contains(github.ref_name, 'windows') && !contains(github.ref_name, 'linux') && !contains(github.ref_name, 'desktop') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -91,7 +91,7 @@ jobs:
 
   windows:
     needs: version
-    if: ${{ !contains(github.ref_name, 'android') }}
+    if: ${{ !contains(github.ref_name, 'android') && !contains(github.ref_name, 'linux') }}
     runs-on: windows-2025
     timeout-minutes: 60
     env:
@@ -112,24 +112,20 @@ jobs:
           java-version: 21
 
       - name: Test
-        run: ./gradlew :core:test :windows:test
+        run: ./gradlew :core:test :desktop:test
 
       - name: Build
         run: |
           mkdir dist
-          ./gradlew :windows:portableZip "-PappVersionName=$VERSION"
-          cp windows/build/windows/release/*.zip dist/
           # The installer's tools are on this machine, but not in PATH
           export PATH="$PATH:$(cygpath "${WIX:-C:/Program Files (x86)/WiX Toolset v3.14}")/bin"
-          if ./gradlew :windows:installer "-PappVersionName=$VERSION"; then
-            cp windows/build/windows/release/*.msi "dist/PocketKVM-$VERSION-windows-installer.msi"
-          else
-            echo "::warning::There is no installer in this release, see the log. The portable zip is complete."
-          fi
+          ./gradlew :desktop:portable :desktop:installer "-PappVersionName=$VERSION"
+          cp desktop/build/windows/release/*.zip dist/
+          cp desktop/build/windows/release/*.msi "dist/PocketKVM-$VERSION-windows-installer.msi"
 
       - name: Start it for a moment
         shell: pwsh
-        run: scripts/check-program.ps1 "windows/build/windows/program/Pocket KVM/Pocket KVM.exe"
+        run: scripts/check-program.ps1 "desktop/build/windows/program/Pocket KVM/Pocket KVM.exe"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -137,10 +133,50 @@ jobs:
           path: dist
           retention-days: 5
 
+  linux:
+    needs: version
+    if: ${{ !contains(github.ref_name, 'android') && !contains(github.ref_name, 'windows') }}
+    runs-on: ubuntu-22.04 # The .deb asks for the libraries of the system it was made on, so not the newest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ANDROID_HOME: ""
+      ANDROID_SDK_ROOT: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Windows forgets that these are programs
+        run: chmod +x gradlew scripts/*.sh
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install what the program and its package need
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq fakeroot binutils xvfb x11-utils xdg-utils libgl1 libfontconfig1 libgbm1 libxtst6 libxdamage1 libxcomposite1 libxrandr2 libasound2
+      - name: Test
+        run: ./gradlew :core:test :desktop:test
+      - name: Build
+        run: |
+          mkdir dist
+          ./gradlew :desktop:portable :desktop:installer "-PappVersionName=$VERSION"
+          cp desktop/build/linux/release/*.tar.gz dist/
+          cp desktop/build/linux/release/*.deb "dist/PocketKVM-$VERSION-linux-amd64.deb"
+      - name: Start it for a moment
+        run: xvfb-run -a scripts/check-program.sh desktop/build/linux/program/PocketKVM/bin/PocketKVM
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: dist
+          retention-days: 5
+
   publish:
-    needs: [android, windows]
-    # One app may have been left out by the tag, but neither may have failed
-    if: ${{ !cancelled() && !failure() && (needs.android.result == 'success' || needs.windows.result == 'success') }}
+    needs: [android, windows, linux]
+    # Some may have been left out by the tag, but none may have failed
+    if: ${{ !cancelled() && !failure() && (needs.android.result == 'success' || needs.windows.result == 'success' || needs.linux.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
