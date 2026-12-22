@@ -1,0 +1,72 @@
+# Builds, signs and publishes the app when a tag containing "release" is pushed, such as release-1.2.0.
+# Needs two repository secrets, see docs/BUILDING.md. Only people who can push tags can start it.
+name: Release
+
+on:
+  push:
+    tags: ["**release**"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write # To create the release
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The number of commits is the version code
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Windows forgets that these are programs
+        run: chmod +x gradlew scripts/*.sh testing/*.sh
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install the Android SDK parts
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0" > /dev/null || true
+
+      - name: Unpack the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            # Signing with another key would leave everyone unable to update
+            echo "::error::Add the secrets KEYSTORE_BASE64 and KEYSTORE_PASSWORD first, see docs/BUILDING.md"
+            exit 1
+          fi
+          base64 -d <<< "$KEYSTORE_BASE64" > release.jks
+          printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=pocketkvm\nkeyPassword=%s\n' "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > keystore.properties
+
+      - name: Test
+        run: ./gradlew :core:test :app:testDebugUnitTest
+
+      - name: Build
+        run: |
+          # release-1.2.0 and v1.2.0-release both give 1.2.0; a tag without a number is used as it is
+          version=$(grep -oE '[0-9]+(\.[0-9]+)+' <<< "$TAG" | head -1 || true)
+          version=${version:-${TAG//\//-}}
+          ./gradlew :app:assembleRelease "-PappVersionName=$version" "-PappVersionCode=$(git rev-list --count HEAD)"
+          scripts/check-apk.sh app/build/outputs/apk/release/*.apk
+          mkdir dist
+          for abi in arm64-v8a x86_64; do
+            cp "app/build/outputs/apk/release/app-$abi-release.apk" "dist/PocketKVM-$version-$abi.apk"
+          done
+          (cd dist && sha256sum *.apk > SHA256SUMS)
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f release.jks keystore.properties
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Pocket KVM ${TAG}"
