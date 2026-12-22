@@ -54,7 +54,7 @@ object NoFiles : FilePicker {
     override fun save(title: String, name: String, then: (File) -> Unit) {}
 }
 
-/** Pictures of the real screens, written to `windows/screenshots`, to be looked at. Several of them are in the guide. */
+/** Pictures of the real screens, written to `windows/screenshots`, to be looked at. The README's are copies in `docs/images`. */
 class ScreenshotTest {
     private val desktop = Image.makeFromEncoded(FakeKvm::class.java.getResource("/desktop.jpg")!!.readBytes()).toComposeImageBitmap()
 

@@ -11,7 +11,8 @@
 | Windows: the finished program | `scripts\check-program.ps1 <exe>` | Windows |
 | Both against PiKVM's real server code | `testing/run-integration.sh` | Linux, see below |
 
-No phone, emulator or PiKVM is needed for any of these.
+No phone, emulator or PiKVM is needed for any of these. The screenshots show every screen with made-up data and are only there to
+be looked at, so Git ignores them. Those in the README are copies in `docs/images`.
 
 ## A PiKVM without the hardware
 

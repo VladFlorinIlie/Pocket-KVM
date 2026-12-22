@@ -9,13 +9,13 @@ PiKVM's web interface does: on a phone or tablet built for fingers, on a PC in a
 They talk only to your PiKVM. No account, no cloud, no ads, no analytics.
 
 <p>
-  <img src="android/screenshots/phone.png" width="24%" alt="Touchpad under the remote screen">
-  <img src="android/screenshots/phone-typing.png" width="24%" alt="Typing with the phone's keyboard">
-  <img src="android/screenshots/phone-call.png" width="24%" alt="Sound, microphone and camera">
-  <img src="android/screenshots/phone-drive.png" width="24%" alt="Virtual drive">
+  <img src="docs/images/android-touchpad.png" width="24%" alt="Touchpad under the remote screen">
+  <img src="docs/images/android-typing.png" width="24%" alt="Typing with the phone's keyboard">
+  <img src="docs/images/android-sound.png" width="24%" alt="Sound, microphone and camera">
+  <img src="docs/images/android-drive.png" width="24%" alt="Virtual drive">
 </p>
-<p><img src="android/screenshots/wide-see-through.png" width="97%" alt="See-through keyboard over the picture in landscape"></p>
-<p><img src="windows/screenshots/menu.png" width="97%" alt="On Windows, with the menu open"></p>
+<p><img src="docs/images/android-landscape.png" width="97%" alt="See-through keyboard over the picture in landscape"></p>
+<p><img src="docs/images/windows.png" width="97%" alt="On Windows, with the menu open"></p>
 
 ## What they do
 

@@ -9,10 +9,13 @@ PiKVM), and which video mode. Leave out addresses, passwords and serial numbers.
 ```sh
 ./gradlew :core:test                     # always
 ./gradlew :android:testDebugUnitTest :android:lintDebug
-./gradlew :android:recordRoborazziDebug  # if you touched the interface, and commit the new screenshots
-./gradlew :windows:test                  # also renews its screenshots, commit them if you touched the interface
+./gradlew :android:recordRoborazziDebug  # if you touched the interface: pictures of every screen to look at
+./gradlew :windows:test                  # also makes pictures of every screen
 testing/run-integration.sh               # if you touched core or the media code, needs Linux or WSL 2
 ```
+
+The pictures land in `android/screenshots` and `windows/screenshots`, which Git ignores. If you changed something visible, add
+one to your pull request. The README's own are in `docs/images`.
 
 You don't need the Android SDK to work on the Windows app. A change in `core` affects both apps; GitHub tests both on every
 pull request.
