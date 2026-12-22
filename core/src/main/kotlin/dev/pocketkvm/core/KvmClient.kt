@@ -349,6 +349,20 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
     })
 }
 
-/** Digs out the certificate problem that TLS stacks bury a few causes deep. */
-fun Throwable.unwrapped(): Throwable =
-    generateSequence(this) { it.cause }.take(10).firstOrNull { it is UntrustedCertificateException } ?: this
+/**
+ * Digs out the certificate problem that TLS stacks bury a few causes deep. When a name has several addresses, it can
+ * also be a side note to another address refusing the connection, but it is still the one the user has to decide on.
+ */
+fun Throwable.unwrapped(): Throwable {
+    val seen = ArrayList<Throwable>()
+    val next = ArrayDeque(listOf(this))
+    while (next.isNotEmpty() && seen.size < 50) {
+        val e = next.removeFirst()
+        if (e is UntrustedCertificateException) return e
+        if (seen.any { it === e }) continue
+        seen += e
+        e.cause?.let(next::add)
+        next.addAll(e.suppressed)
+    }
+    return this
+}
