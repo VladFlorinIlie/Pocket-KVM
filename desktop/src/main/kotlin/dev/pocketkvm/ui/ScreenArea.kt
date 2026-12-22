@@ -117,7 +117,8 @@ internal fun Modifier.grabbedMouse(kvm: Kvm, view: MutableStateFlow<ViewState>):
 /** Passes the mouse on. In relative mode only buttons and wheel, and only while the pointer is [grabbed]; whoever grabbed it sends the movement. */
 private fun Modifier.hostMouse(kvm: Kvm, view: MutableStateFlow<ViewState>, grabbed: () -> Boolean, grab: (Rectangle) -> Unit, touched: () -> Unit): Modifier = pointerInput(kvm) {
     val notches = Notches()
-    var down = emptySet<MouseButton>()
+    var held = emptySet<MouseButton>() // On this computer
+    var down = emptySet<MouseButton>() // On the other one
     awaitPointerEventScope {
         try {
             while (true) {
@@ -143,13 +144,15 @@ private fun Modifier.hostMouse(kvm: Kvm, view: MutableStateFlow<ViewState>, grab
                     if (b.isBackPressed) add(MouseButton.BACK)
                     if (b.isForwardPressed) add(MouseButton.FORWARD)
                 }
+                // Only what goes down now counts. A button that is still held from before belongs to something else.
+                val pressed = if (event.type == PointerEventType.Press) now - held else emptySet()
+                held = now
                 if (!absolute && !grabbed()) {
-                    if (now.isNotEmpty() && down.isEmpty()) grab(Rectangle(-first.position.x.toInt(), -first.position.y.toInt(), size.width, size.height))
-                    down = now
+                    if (pressed.isNotEmpty()) grab(Rectangle(-first.position.x.toInt(), -first.position.y.toInt(), size.width, size.height))
                 } else {
                     (down - now).forEach { kvm.input.button(it, false) }
-                    (now - down).forEach { kvm.input.button(it, true) }
-                    down = now
+                    pressed.forEach { kvm.input.button(it, true) }
+                    down = (down intersect now) + pressed
                 }
                 event.changes.forEach { it.consume() }
             }

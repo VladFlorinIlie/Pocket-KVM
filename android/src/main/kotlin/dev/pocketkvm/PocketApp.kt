@@ -51,14 +51,14 @@ class PocketApp : Application() {
         val old = _session.value
         if (old != null && old.device.copy(token = null) == d.copy(token = null)) return
         old?.close()
-        _session.value = ActiveSession(this, d, devices, settings, macros)
+        _session.value = ActiveSession(this, d, devices, settings, macros, after = old?.videoJob)
     }
 
     /** Opens the same device again after its certificate or login changed. */
     fun reopenSession() {
-        val id = _session.value?.device?.id ?: return
-        closeSession()
-        openSession(id)
+        val old = _session.value ?: return
+        old.close()
+        _session.value = devices[old.device.id]?.let { ActiveSession(this, it, devices, settings, macros, after = old?.videoJob) }
     }
 
     fun closeSession() {

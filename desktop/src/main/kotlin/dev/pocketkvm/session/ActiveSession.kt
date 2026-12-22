@@ -74,6 +74,8 @@ class ActiveSession(
     private val macroStore: MacroStore,
     private val plugged: Hardware,
     cameras: CameraSource = RealCamera,
+    /** The video of the session this one takes over from. */
+    after: Job? = null,
 ) : Kvm {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -124,7 +126,7 @@ class ActiveSession(
     override val lastCall: StateFlow<LastCall?> = _lastCall
     override fun dismissLastCall() { _lastCall.value = null }
 
-    private val videoJob: Job
+    val videoJob: Job
 
     init {
         // Connecting must never put someone on camera by itself
@@ -135,7 +137,11 @@ class ActiveSession(
         // Someone who turns the microphone on expects to be heard
         scope.launch { settings.map { it.mic }.distinctUntilChanged().collect { if (!it) setMicMuted(false) } }
         scope.launch { settings.map { it.mic || it.camera }.distinctUntilChanged().collect { if (it) dismissLastCall() } }
-        videoJob = scope.launch { runVideo() }
+        videoJob = scope.launch {
+            // Two at once would fight over the microphone and camera
+            withTimeoutOrNull(4000) { after?.join() }
+            runVideo()
+        }
         // PiKVM forgets what is held down when the connection drops, and so must we
         scope.launch { link.collect { if (it != Link.Online) input.releaseAll() } }
     }
@@ -308,7 +314,11 @@ class ActiveSession(
         }
     }
 
+    /** PiKVM can't change its storage while the other computer uses it. */
+    private fun driveInUse(): Boolean = (state.value.msd?.drive?.connected == true).also { if (it) notice("Unplug the virtual drive first, then upload") }
+
     override fun upload(file: File, partition: String) {
+        if (driveInUse()) return
         val name = file.name
         val size = file.length()
         if (!file.isFile || size <= 0) return notice("$name can't be read")
@@ -320,6 +330,7 @@ class ActiveSession(
     }
 
     override fun uploadFiles(stick: FatImage, name: String, partition: String) {
+        if (driveInUse()) return
         val free = state.value.msd?.storage?.parts?.get(partition)?.free
         if (free != null && stick.size > free) return notice("The USB stick needs ${fileSize(stick.size)}, which is more than PiKVM has free")
         val image = name.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").trim('.', ' ').take(60).ifEmpty { "Files" } + " " + SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).format(Date()) + ".img"

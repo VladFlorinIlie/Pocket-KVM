@@ -9,6 +9,7 @@ import dev.pocketkvm.data.SavedMacro
 import dev.pocketkvm.data.SettingsStore
 import dev.pocketkvm.media.Pace
 import dev.pocketkvm.media.bestMode
+import dev.pocketkvm.system.HeldPointer
 import dev.pocketkvm.system.SingleInstance
 import dev.pocketkvm.ui.Notches
 import dev.pocketkvm.ui.looksLikeImage
@@ -30,6 +31,37 @@ import kotlin.io.path.writeText
 class PartsTest {
     @get:Rule val tmp = TemporaryFolder()
     private val folder get() = tmp.root.toPath()
+
+    /** A pointer on a screen of 2000 × 1000, which programs can move only when [movable]. */
+    private class Pointer(var movable: Boolean) {
+        var x = 500; var y = 500
+        val held = HeldPointer({ java.awt.Point(x, y) }, { a, b -> if (movable) { x = a; y = b } }, {})
+        fun push(dx: Int, dy: Int) { x = (x + dx).coerceIn(0, 1999); y = (y + dy).coerceIn(0, 999) }
+        fun moved() = held.moved().let { it.x to it.y }
+    }
+
+    @Test fun `a held pointer tells how far the mouse went`() {
+        val p = Pointer(true)
+        assertTrue(p.held.hold(java.awt.Point(700, 400)))
+        assertEquals(700 to 400, p.x to p.y)
+        assertEquals(0 to 0, p.moved())
+        p.push(12, -3); assertEquals(12 to -3, p.moved())
+        assertEquals(700 to 400, p.x to p.y)
+        assertEquals(0 to 0, p.moved())
+    }
+
+    @Test fun `a pointer that can't be held is left alone, and never runs away`() {
+        val p = Pointer(false)
+        assertFalse(p.held.hold(java.awt.Point(500, 500)))
+        p.movable = true
+        assertTrue(p.held.hold(java.awt.Point(700, 400)))
+        p.movable = false
+        p.push(30, 0)
+        assertEquals(30 to 0, p.moved())
+        repeat(100) { assertEquals("the hand is still", 0 to 0, p.moved()) }
+        p.push(-5, 2)
+        assertEquals(-5 to 2, p.moved())
+    }
 
     @Test fun `a copied part of the picture is what the screen shows, also when turned`() {
         // Left half red, right half blue, with a green top left corner

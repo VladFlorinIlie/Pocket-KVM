@@ -8,7 +8,7 @@
 | Android: a finished APK | `scripts/check-apk.sh <apk>` | Android SDK |
 | Desktop: screens, keyboard routing, storage, terminal, and screenshots into `desktop/screenshots` | `./gradlew :desktop:test` | JDK 21 |
 | Windows: the system's own functions, such as hook, hotkey, encryption, media libraries | `gradlew :desktop:test` | On Windows; skipped elsewhere |
-| Windows: the finished program | `scripts\check-program.ps1 <exe>` | Windows |
+| Desktop: the finished program. Loads all machine code and opens the window | `scripts\check-program.ps1 <exe>`, on Linux `scripts/check-program.sh <program>` | The system it is for |
 | Both against PiKVM's real server code | `testing/run-integration.sh` | Linux, see below |
 
 No phone, emulator or PiKVM is needed for any of these. The screenshots show every screen with made-up data and are only there to

@@ -129,6 +129,37 @@ class FatImageTest {
         approved(file)
     }
 
+    @Test fun `stopping early leaves the other files alone`() {
+        val d = folder.newFolder("many")
+        repeat(50) { File(d, "file $it").writeText("x") }
+        val image = FatImage(listOf(d))
+        val input = image.open()
+        input.readNBytes(1000)
+        d.listFiles()!!.forEach { it.delete() } // Whoever opens one now fails
+        input.close()
+    }
+
+    @Test fun `long names stay within the limit, however many are alike`() {
+        assumeTrue(File.separatorChar == '/')
+        val d = folder.newFolder("long")
+        val sources = (1..120).map { n -> File(File(d, "$n").apply { mkdir() }, "n".repeat(250) + ".txt").apply { writeText("$n") } }
+        val file = write(FatImage(sources))
+        val got = Stick(file).files()
+        assertEquals(120, got.size)
+        assertEquals((1..120).map { "$it" }.toSet(), got.values.map { it!!.decodeToString() }.toSet())
+        assertTrue("${got.keys.maxOf { it.length }}", got.keys.all { it.length <= 255 && it.endsWith(".txt") })
+        approved(file)
+    }
+
+    @Test fun `names that Windows keeps for itself are changed`() {
+        val d = folder.newFolder("reserved")
+        val names = listOf("aux.c", "con", "NUL.tar.gz", "com1", "lpt9.txt", "console.log", "com10", "auxiliary")
+        val made = names.mapNotNull { n -> File(d, n).takeIf { f -> runCatching { f.writeText(n) }.isSuccess && f.isFile } }
+        val got = Stick(write(FatImage(made))).files().keys
+        assertTrue("$got", got.none { it.substringBefore('.').lowercase() in setOf("aux", "con", "nul", "com1", "lpt9") })
+        assertTrue("$got", listOf("console.log", "com10", "auxiliary").all { it in got })
+    }
+
     @Test fun `times are local`() {
         val f = folder.newFile("a.txt").apply { writeText("x"); setLastModified(Instant.parse("2026-12-22T18:30:10Z").toEpochMilli()) }
         val s = Stick(write(FatImage(listOf(f), zone = zone))).also { it.files() }

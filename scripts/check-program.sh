@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Starts the finished Linux program, waits for its window, and closes it again. Fails if it crashes or never shows one.
+# Checks that the finished Linux program can load its machine code, starts it, waits for its window, and closes it again. Fails if it crashes or never shows one.
 # Usage: xvfb-run scripts/check-program.sh <program>
 set -euo pipefail
 export XDG_CONFIG_HOME=$(mktemp -d)
 log=$(mktemp)
+# A missing library would show only with the first picture or sound
+timeout 60 "$1" --check-natives || { echo "Not all machine code loads" >&2; exit 1; }
 "$1" > "$log" 2>&1 &
 pid=$!
 for i in $(seq 60); do

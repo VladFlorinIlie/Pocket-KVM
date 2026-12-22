@@ -184,6 +184,7 @@ fun KvmScreen(
         val files = dropped.ifEmpty { return@LaunchedEffect }
         val one = files.singleOrNull()?.takeIf { it.isFile }
         when {
+            kvm.state.value.msd?.drive?.connected == true -> { kvm.notice("Unplug the virtual drive first, then drop it again"); open(Panel.DRIVE) }
             one != null && looksLikeImage(one.name) -> ask = Question("Upload ${one.name}?", "${size(one.length())} go to PiKVM's virtual drive storage.", "Upload", enter = true) { kvm.upload(one, ""); open(Panel.DRIVE) }
             kvm.settings.value.packFiles -> askToPack(kvm, files, "", { open(Panel.DRIVE) }) { ask = it }
             one != null -> ask = Question(

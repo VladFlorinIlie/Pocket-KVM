@@ -317,6 +317,8 @@ class FakeMsd(Sub):
     @contextlib.asynccontextmanager
     async def write_image(self, name: str, size: int, activate: bool, remove_incomplete: bool):
         name = name.strip("/")
+        if self.connected:
+            raise MsdConnectedError()
         if name in self.images:
             raise MsdImageExistsError()
         self.writer = _Writer(self, name, size)

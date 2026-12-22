@@ -24,6 +24,7 @@ class RawMouse(private val onMove: (dx: Int, dy: Int) -> Unit) {
         if (thread != null) return true
         val ready = CountDownLatch(1)
         var ok = false
+        lastX = Int.MIN_VALUE
         thread = thread(name = "raw-mouse", isDaemon = true, priority = Thread.MAX_PRIORITY) {
             val u = User32.INSTANCE
             threadId = Kernel32.INSTANCE.GetCurrentThreadId()
@@ -58,20 +59,27 @@ class RawMouse(private val onMove: (dx: Int, dy: Int) -> Unit) {
         t.join(1000)
     }
 
-    private var lastX = Int.MIN_VALUE
+    private val front = IntByReference()
+    private val own by lazy { Kernel32.INSTANCE.GetCurrentProcessId() }
+    @Volatile private var lastX = Int.MIN_VALUE
     private var lastY = 0
 
     private fun moved(d: Memory) {
         if (d.getInt(0) != 0) return // Not a mouse
+        // This also reports what happens in other windows, and one can come to the front before ours hears of it
+        User32.INSTANCE.GetWindowThreadProcessId(User32.INSTANCE.GetForegroundWindow(), front)
+        if (front.value != own) return
         val x = d.getInt(HEADER + 12L)
         val y = d.getInt(HEADER + 16L)
-        if (d.getShort(HEADER.toLong()).toInt() and ABSOLUTE == 0) {
+        val flags = d.getShort(HEADER.toLong()).toInt()
+        if (flags and ABSOLUTE == 0) {
             if (x != 0 || y != 0) onMove(x, y)
             return
         }
-        // Remote desktops and virtual machines say where the mouse is, not how far it went, in 65536ths of the screen
-        val sx = (x.toLong() * User32.INSTANCE.GetSystemMetrics(WinUser.SM_CXSCREEN) / 65536).toInt()
-        val sy = (y.toLong() * User32.INSTANCE.GetSystemMetrics(WinUser.SM_CYSCREEN) / 65536).toInt()
+        // Remote desktops and virtual machines say where the mouse is, not how far it went, in 65536ths of the screen or of all screens
+        val all = flags and ALL_SCREENS != 0
+        val sx = (x.toLong() * User32.INSTANCE.GetSystemMetrics(if (all) WinUser.SM_CXVIRTUALSCREEN else WinUser.SM_CXSCREEN) / 65536).toInt()
+        val sy = (y.toLong() * User32.INSTANCE.GetSystemMetrics(if (all) WinUser.SM_CYVIRTUALSCREEN else WinUser.SM_CYSCREEN) / 65536).toInt()
         if (lastX != Int.MIN_VALUE && (sx != lastX || sy != lastY)) onMove(sx - lastX, sy - lastY)
         lastX = sx
         lastY = sy
@@ -95,6 +103,7 @@ class RawMouse(private val onMove: (dx: Int, dy: Int) -> Unit) {
         const val REMOVE = 1
         const val HEADER = 24
         const val ABSOLUTE = 1
+        const val ALL_SCREENS = 2
         fun onWindowsWithPointers(size: Int) = dev.pocketkvm.data.onWindows && com.sun.jna.Native.POINTER_SIZE == size
     }
 }

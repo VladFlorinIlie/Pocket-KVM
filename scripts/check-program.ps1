@@ -1,6 +1,11 @@
-# Starts the finished program, waits for its window, and closes it again. Fails if it crashes or never shows one.
+# Checks that the finished program can load its machine code, starts it, waits for its window, and closes it again. Fails if it crashes or never shows one.
 param([Parameter(Mandatory)][string]$Program)
 $ErrorActionPreference = "Stop"
+# A missing library would show only with the first picture or sound
+$check = Start-Process -FilePath $Program -ArgumentList "--check-natives" -PassThru
+if (-not $check.WaitForExit(60000)) { Stop-Process -Name "Pocket KVM" -Force; throw "The check of the machine code hangs" }
+if ($check.ExitCode -ne 0) { throw "Not all machine code loads ($($check.ExitCode))" }
+
 $p = Start-Process -FilePath $Program -PassThru
 $title = ""
 foreach ($i in 1..60) {

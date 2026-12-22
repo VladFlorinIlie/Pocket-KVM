@@ -12,6 +12,7 @@ import dev.pocketkvm.media.Hardware
 import dev.pocketkvm.session.ActiveSession
 import dev.pocketkvm.system.AppAction
 import dev.pocketkvm.system.Desktop
+import dev.pocketkvm.system.HeldPointer
 import dev.pocketkvm.system.Hotkey
 import dev.pocketkvm.system.KeyGate
 import dev.pocketkvm.system.KeyTarget
@@ -57,8 +58,9 @@ class PocketApp {
 
     fun openSession(id: String) {
         val d = devices[id] ?: return
+        val last = _session.value
         closeSession()
-        _session.value = ActiveSession(d, devices, settings, macros, hardware)
+        _session.value = ActiveSession(d, devices, settings, macros, hardware, after = last?.videoJob)
     }
 
     fun closeSession() {
@@ -155,34 +157,33 @@ class PocketApp {
     private var grabJob: Job? = null
     private val rawMouse = RawMouse { dx, dy -> _session.value?.input?.moveBy(dx.toFloat(), dy.toFloat()) }
 
-    /**
-     * Reads the mouse itself where that works. Otherwise it measures how far the mouse pushes the hidden pointer from one spot,
-     * and puts it back there each time. [picture] is seen from the pointer.
-     */
+    /** [picture] is its place on the screen, seen from the pointer. */
     fun grabMouse(picture: Rectangle) {
         if (_grabbed.value) return
-        val area = Desktop.pointer().let { Rectangle(picture.x + it.x, picture.y + it.y, picture.width, picture.height) }
-        val at = roomToMove(Desktop.pointer(), area)
-        _grabbed.value = true
-        Desktop.movePointer(at.x, at.y)
-        _session.value?.notice(if (settings.flow.value.appShortcuts) "Ctrl Alt Shift Z releases the mouse" else "Switch to another window to release the mouse")
+        val click = Desktop.pointer()
+        val area = Rectangle(picture.x + click.x, picture.y + click.y, picture.width, picture.height)
+        val at = roomToMove(click, area)
         if (rawMouse.start()) {
+            Desktop.movePointer(at.x, at.y)
             // The pointer has nothing to do but stay where it is. Windows forgets that now and then.
             grabJob = scope.launch(Dispatchers.IO) { while (true) { Desktop.confinePointer(Rectangle(at.x, at.y, 1, 1)); delay(250) } }
-            return
-        }
-        Desktop.confinePointer(area)
-        grabJob = scope.launch(Dispatchers.IO) {
-            while (true) {
-                delay(6)
-                val p = Desktop.pointer()
-                val dx = p.x - at.x
-                val dy = p.y - at.y
-                if (dx == 0 && dy == 0) continue
-                Desktop.movePointer(at.x, at.y)
-                _session.value?.input?.moveBy(dx.toFloat(), dy.toFloat())
+        } else {
+            val pointer = HeldPointer(Desktop::pointer, Desktop::movePointer)
+            if (!pointer.hold(at)) {
+                _session.value?.notice(if (onWindows) "Windows doesn't let the app hold the mouse" else "This desktop doesn't let the app hold the mouse. Relative mode needs an X11 session.")
+                return
+            }
+            Desktop.confinePointer(area)
+            grabJob = scope.launch(Dispatchers.IO) {
+                while (true) {
+                    delay(6)
+                    val d = pointer.moved()
+                    if (d.x != 0 || d.y != 0) _session.value?.input?.moveBy(d.x.toFloat(), d.y.toFloat())
+                }
             }
         }
+        _grabbed.value = true
+        _session.value?.notice(if (settings.flow.value.appShortcuts) "Ctrl Alt Shift Z releases the mouse" else "Switch to another window to release the mouse")
     }
 
     fun releaseMouse() {

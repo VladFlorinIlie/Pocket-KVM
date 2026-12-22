@@ -58,6 +58,7 @@ import dev.pocketkvm.core.Link
 import dev.pocketkvm.data.AppFolder
 import dev.pocketkvm.data.OnClose
 import dev.pocketkvm.data.WindowPlace
+import dev.pocketkvm.data.onWindows
 import dev.pocketkvm.session.ActiveSession
 import dev.pocketkvm.system.AppAction
 import dev.pocketkvm.system.Desktop
@@ -89,7 +90,28 @@ import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
 import kotlin.system.exitProcess
 
+/**
+ * `--check-natives` loads all machine code and leaves, with 0 if that worked. The window alone doesn't show that a library is
+ * missing, because most are first needed with the first picture.
+ */
+private fun checkNatives(): Nothing {
+    val result = runCatching {
+        dev.pocketkvm.media.H264Decoder { _, _, _ -> }.close()
+        // Without sound devices, as on a build server
+        val silent = dev.onvoid.webrtc.media.audio.AudioDeviceModule(dev.onvoid.webrtc.media.audio.AudioLayer.kDummyAudio)
+        dev.onvoid.webrtc.PeerConnectionFactory(silent).dispose()
+        silent.dispose()
+        if (onWindows) com.sun.jna.platform.win32.Kernel32.INSTANCE.GetCurrentProcessId() else com.sun.jna.Native.POINTER_SIZE
+        org.jetbrains.skia.impl.Library.staticLoad()
+    }
+    result.exceptionOrNull()?.printStackTrace()
+    println(if (result.isSuccess) "Everything loads" else "Something is missing")
+    Runtime.getRuntime().halt(if (result.isSuccess) 0 else 1)
+    error("not reached")
+}
+
 fun main(args: Array<String>) {
+    if ("--check-natives" in args) checkNatives()
     // Where the unpacked machine code goes, instead of a new copy among the temporary files each time
     System.getProperty("org.bytedeco.javacpp.cachedir") ?: System.setProperty("org.bytedeco.javacpp.cachedir", AppFolder.path.resolve("native").toString())
     val instance = SingleInstance(AppFolder.path)

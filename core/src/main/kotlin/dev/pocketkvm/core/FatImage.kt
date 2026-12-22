@@ -5,7 +5,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.io.SequenceInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
@@ -14,7 +13,6 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.util.Collections
 
 /**
  * A USB stick with copies of [sources] on it, as an image: one FAT32 partition, which every system can read.
@@ -102,14 +100,29 @@ class FatImage(sources: List<File>, private val now: Instant = Instant.now(), pr
             }
             yield(Zeros((clusters - used) * clusterBytes))
         }.iterator()
-        return SequenceInputStream(object : java.util.Enumeration<InputStream> {
-            override fun hasMoreElements() = parts.hasNext()
-            override fun nextElement() = parts.next()
-        })
+        return Chain(parts)
     }
 
-    private fun padded(b: ByteArray, unit: Long): InputStream =
-        SequenceInputStream(Collections.enumeration(listOf(ByteArrayInputStream(b), Zeros((unit - b.size % unit) % unit))))
+    private fun padded(b: ByteArray, unit: Long): InputStream = Chain(listOf(ByteArrayInputStream(b), Zeros((unit - b.size % unit) % unit)).iterator())
+
+    /** One after the other. Java's own class for this opens everything that is left when it gets closed early. */
+    private class Chain(private val parts: Iterator<InputStream>) : InputStream() {
+        private var now: InputStream? = null
+        private var closed = false
+        override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 0xFF }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            while (!closed) {
+                val p = now ?: (if (parts.hasNext()) parts.next() else return -1).also { now = it }
+                val n = p.read(b, off, len)
+                if (n > 0) return n
+                p.close()
+                now = null
+            }
+            throw IOException("Closed")
+        }
+        override fun close() { closed = true; now?.close(); now = null }
+    }
 
     /** Everything before the first allocation table: the partition table, and the partition's own first sectors. */
     private fun head(): ByteArray {
@@ -251,6 +264,9 @@ class FatImage(sources: List<File>, private val now: Instant = Instant.now(), pr
         const val FEWEST_CLUSTERS = 65_600L
         const val MOST_CLUSTERS = 0x0FFFFFF0L
         const val MOST_ENTRIES = 65_536
+        const val LONGEST = 255
+        /** Windows takes these for devices, whatever comes after the dot. */
+        val DEVICES = setOf("con", "prn", "aux", "nul") + (1..9).flatMap { listOf("com$it", "lpt$it") }
         /** Sectors per cluster, and up to which size. The usual ones. */
         val SIZES = listOf(1 to (260L shl 20), 8 to (8L shl 30), 16 to (16L shl 30), 32 to (32L shl 30), 64 to Long.MAX_VALUE)
         val FIRST_DAY: ZonedDateTime = ZonedDateTime.of(1980, 1, 1, 0, 0, 0, 0, ZoneId.of("UTC"))
@@ -274,12 +290,15 @@ class FatImage(sources: List<File>, private val now: Instant = Instant.now(), pr
 
         /** Other systems allow names that Windows can't open. */
         fun allowed(n: String): String =
-            n.map { if (it < ' ' || it in "\"*/:<>?\\|") '_' else it }.joinToString("").take(250).trimEnd('.', ' ').trimStart(' ').ifEmpty { "_" }
+            n.map { if (it < ' ' || it in "\"*/:<>?\\|") '_' else it }.joinToString("").take(LONGEST).trimEnd('.', ' ').trimStart(' ').ifEmpty { "_" }
+                .let { if (it.substringBefore('.').trimEnd(' ').lowercase() in DEVICES) "_$it".take(LONGEST) else it }
 
         fun unique(n: String, taken: HashSet<String>): String {
             var name = n
             var i = 2
-            while (!taken.add(name.lowercase())) { val dot = n.lastIndexOf('.').takeIf { it > 0 } ?: n.length; name = n.take(dot) + " (${i++})" + n.drop(dot) }
+            // An ending longer than this isn't one
+            val dot = n.lastIndexOf('.').takeIf { it > 0 && n.length - it <= 32 } ?: n.length
+            while (!taken.add(name.lowercase())) { val number = " (${i++})"; name = n.take(minOf(dot, LONGEST - number.length - (n.length - dot))) + number + n.drop(dot) }
             return name
         }
 

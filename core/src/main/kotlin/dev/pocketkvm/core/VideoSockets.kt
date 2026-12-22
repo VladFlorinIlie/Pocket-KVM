@@ -57,7 +57,10 @@ class DirectVideo(private val client: KvmClient) {
         ws = socket
         val pinger = launch {
             // Connecting over a slow link can take longer than an answer may later
-            if (withTimeoutOrNull(OPEN_MS) { opened.await() } == null) closed.completeExceptionally(IOException("Video doesn't start"))
+            if (withTimeoutOrNull(OPEN_MS) { opened.await() } == null) {
+                closed.completeExceptionally(IOException("Video doesn't start"))
+                return@launch
+            }
             while (isActive) {
                 delay(1000)
                 if (missed.incrementAndGet() > 6) closed.completeExceptionally(IOException("Video stopped responding"))

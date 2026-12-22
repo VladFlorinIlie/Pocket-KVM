@@ -186,10 +186,14 @@ for (t in listOf(windowsTarget, linuxTarget)) {
 val jpackage = "${System.getProperty("java.home")}${File.separator}bin${File.separator}jpackage"
 val arguments = here.folder().map { "@" + it.file("jpackage.txt").asFile.path }
 
+/** Gradle doesn't know by itself what jpackage reads, and would keep an old program. */
+val programParts = files(listOf("app", "native", "licenses", "jpackage.txt").map { n -> here.folder().map { it.file(n) } })
+
 /** The program as a folder: `gradlew :desktop:program`. */
 val program by tasks.registering(Exec::class) {
     dependsOn("${here.name}Arguments")
     val out = here.folder().map { it.dir("program") }
+    inputs.files(programParts)
     outputs.dir(out)
     doFirst { out.get().asFile.deleteRecursively() }
     commandLine(jpackage, "--type", "app-image", arguments.get(), "--dest", out.get().asFile.path)

@@ -3,6 +3,8 @@ package dev.pocketkvm
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -138,6 +140,31 @@ class KvmUiTest {
         rule.waitForIdle()
         assertEquals(1, grabs)
         assertTrue(kvm.sent.isEmpty())
+    }
+
+    @Test fun `the click that grabs the mouse stays here, however long it takes`() {
+        var on by androidx.compose.runtime.mutableStateOf(false)
+        val kvm = FakeKvm(0, server.url("/").toString()).apply(::relative)
+        rule.setContent {
+            CompositionLocalProvider(LocalFiles provides files) {
+                PocketTheme { Box(Modifier.requiredSize(1000.dp, 760.dp)) { KvmScreen(kvm, view, Hooks(grabMouse = { on = true }), grabbed = on) { Box(it) } } }
+            }
+        }
+        repeat(2) {
+            rule.onRoot().performMouseInput { moveTo(Offset(300f, 300f)); press() }
+            rule.waitForIdle()
+            assertTrue(on)
+            rule.onRoot().performMouseInput { moveBy(Offset(3f, 1f)); moveBy(Offset(-2f, 0f)) }
+            rule.waitForIdle()
+            rule.onRoot().performMouseInput { release(); moveBy(Offset(1f, 1f)) }
+            rule.waitForIdle()
+            assertEquals(emptyList<HidEvent>(), kvm.sent)
+            rule.onRoot().performMouseInput { press(); release() }
+            assertEquals(listOf(HidEvent.Button(MouseButton.LEFT, true), HidEvent.Button(MouseButton.LEFT, false)), kvm.sent)
+            kvm.sent.clear()
+            on = false
+            rule.waitForIdle()
+        }
     }
 
     @Test fun `once grabbed, buttons are passed on`() {

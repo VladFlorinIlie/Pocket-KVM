@@ -76,13 +76,13 @@ Runs on Java 21, which the program brings along.
 | `media/VideoScreen` | Holds the newest frame and draws it in any window |
 | `media/Hardware`, `Webcam` | Which devices there are; the camera's frames |
 | `system/KeyGate` | Decides which computer gets a key. Knows nothing of Windows, so it is tested without it |
-| `system/KeyboardHook`, `RawMouse`, `Desktop` | The calls to Windows. On Linux, keys come from the window, and movement from the pointer |
+| `system/KeyboardHook`, `RawMouse`, `HeldPointer`, `Desktop` | The calls to Windows. On Linux, keys come from the window, and movement from the pointer |
 | `ui` | Screens and panels. They know only `Kvm`, so tests and screenshots use a fake one |
 
 - **Alt Tab in a window** is awkward, because Alt has already gone to the other computer, and been hidden from Windows, when Tab arrives. `KeyGate` releases it over there and presses it here, marked so the hook lets it pass.
 - **AltGr** arrives from Windows as Ctrl plus AltGr. The Ctrl is invented and gets dropped.
 - **What the WebRTC library hands out has to be given back.** Every video frame must be released, or memory grows by 40 MB a second at 720p. Tracks can't be freed while a sender or transceiver object is still held. Clean-up runs on one thread, step by step, and the video loop survives errors as well as exceptions.
-- **A grabbed mouse** is read directly from the device, so that nothing gets lost and Windows adds no acceleration of its own. The hidden pointer stays on one spot. Where that isn't possible, the pointer is put back after each movement, which is why that spot keeps away from the edges.
+- **A grabbed mouse** is read directly from the device, so that nothing gets lost and Windows adds no acceleration of its own. The hidden pointer stays on one spot. Where that isn't possible, `HeldPointer` puts it back after each movement, which is why that spot keeps away from the edges. Under Wayland not even that works, so the app says so and leaves the mouse alone.
 - **What Windows calls must stay alive.** Java may clear away a callback that nothing in Java uses any more. `KeyboardHook` holds on to its own until the hook is gone.
 - **WebRTC picks sound devices by itself** while it starts, so ours are set after that.
 - **Machine code lies next to the program** in `native`, not inside jars, so nothing is unpacked into temporary folders at start. The paths are Java options in `desktop/build.gradle.kts`.

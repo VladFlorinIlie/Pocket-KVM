@@ -63,6 +63,8 @@ class ActiveSession(
     private val devices: DeviceStore,
     private val settingsStore: SettingsStore,
     private val macroStore: MacroStore,
+    /** The video of the session this one takes over from. */
+    after: Job? = null,
 ) : Kvm {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -110,7 +112,7 @@ class ActiveSession(
     override val lastCall: StateFlow<LastCall?> = _lastCall
     override fun dismissLastCall() { _lastCall.value = null }
 
-    private val videoJob: Job
+    val videoJob: Job
 
     init {
         // Connecting must never put someone on camera by itself
@@ -118,7 +120,11 @@ class ActiveSession(
         session.start()
         scope.launch { macroStore.macros.collect { list -> _macros.update { it.copy(saved = list) } } }
         scope.launch { settings.map { if (it.sound) it.volume else 0 }.distinctUntilChanged().collect(webrtc::setVolume) }
-        videoJob = scope.launch { runVideo() }
+        videoJob = scope.launch {
+            // Two at once would fight over the microphone and camera
+            withTimeoutOrNull(4000) { after?.join() }
+            runVideo()
+        }
         // PiKVM forgets what is held down when the connection drops, and so must we
         scope.launch { link.collect { if (it != Link.Online) input.releaseAll() } }
     }

@@ -234,7 +234,12 @@ class EndToEndTest {
         eventually(15, "not downloaded: $notices") { back.exists() && s.transfer.value == null }
         assertEquals(stick.size, back.length())
         assertEquals(-1L, java.nio.file.Files.mismatch(back.toPath(), File(tmp.root, "want.img").also { w -> stick.open().use { a -> w.outputStream().use { a.copyTo(it) } } }.toPath()))
-        s.request("Eject") { selectImage(""); setCdrom(true); removeImage(name) }
+        s.request("Plug in") { setDriveConnected(true) }
+        eventually(5, "not plugged in") { s.state.value.msd!!.drive.connected }
+        s.uploadFiles(stick, "again", "")
+        eventually(5, "nothing said: $notices") { notices.any { "Unplug" in it } }
+        assertEquals(null, s.transfer.value)
+        s.request("Unplug") { setDriveConnected(false); selectImage(""); setCdrom(true); removeImage(name) }
         eventually(5, "not deleted") { name !in s.state.value.msd!!.storage.images }
     }
 
