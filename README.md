@@ -1,6 +1,6 @@
 # Pocket KVM
 
-[![Tests](../../actions/workflows/tests.yml/badge.svg)](../../actions/workflows/tests.yml)
+[![Tests](https://github.com/VladFlorinIlie/Pocket-KVM/actions/workflows/tests.yml/badge.svg)](https://github.com/VladFlorinIlie/Pocket-KVM/actions/workflows/tests.yml)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 
 An open source Android app for controlling a computer through [PiKVM](https://pikvm.org). It does what PiKVM's web
