@@ -1,0 +1,105 @@
+package dev.pocketkvm
+
+import com.sun.jna.Pointer
+import dev.onvoid.webrtc.PeerConnectionFactory
+import dev.onvoid.webrtc.media.MediaDevices
+import dev.onvoid.webrtc.media.MediaType
+import dev.onvoid.webrtc.media.audio.HeadlessAudioDeviceModule
+import dev.pocketkvm.data.MuteHotkey
+import dev.pocketkvm.data.WindowsSecrets
+import dev.pocketkvm.data.onWindows
+import dev.pocketkvm.media.H264Decoder
+import dev.pocketkvm.system.Desktop
+import dev.pocketkvm.system.Hotkey
+import dev.pocketkvm.system.KeyboardHook
+import dev.pocketkvm.system.User32More
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import java.awt.Color
+import java.awt.EventQueue
+import java.awt.Frame
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+
+/** The parts that only exist on Windows, against Windows itself. Skipped anywhere else. */
+class WindowsTest {
+    @Before fun only() = assumeTrue("Not Windows", onWindows)
+
+    /** Presses a key the way another program would. */
+    private fun press(vk: Int, scan: Int, down: Boolean, extended: Boolean = false) =
+        User32More.it.keybd_event(vk.toByte(), scan.toByte(), (if (extended) 1 else 0) or (if (down) 0 else 2), Pointer.NULL)
+
+    @Test fun `Windows encrypts passwords and gives them back`() {
+        val sealed = WindowsSecrets.seal("pässword ă")
+        assertFalse("ssword" in sealed)
+        assertEquals("pässword ă", WindowsSecrets.open(sealed))
+        assertEquals(null, WindowsSecrets.open("AAAA"))
+    }
+
+    @Test fun `the keyboard hook takes keys only while our window is in front`() {
+        lateinit var frame: Frame
+        EventQueue.invokeAndWait { frame = Frame("Hook test").apply { setBounds(50, 50, 300, 200); background = Color.BLACK; isVisible = true; toFront(); requestFocus() } }
+        val got = CopyOnWriteArrayList<String>()
+        val hook = KeyboardHook { code, down -> got += code + if (down) "+" else "-"; true }
+        try {
+            Thread.sleep(800)
+            assumeTrue("Another window is in front", frame.isFocused)
+            assertTrue(hook.start())
+            press(0x5B, 0x5B, true, extended = true); press(0x5B, 0x5B, false, extended = true)
+            press('A'.code, 0x1E, true); press('A'.code, 0x1E, false)
+            KeyboardHook.press("ShiftLeft") // Ours, so the hook must let it pass
+            press(0xA0, 0x2A, false)
+            Thread.sleep(500)
+            assertEquals(listOf("MetaLeft+", "MetaLeft-", "KeyA+", "KeyA-", "ShiftLeft-"), got.toList())
+            hook.stop()
+            press('B'.code, 0x30, true); press('B'.code, 0x30, false)
+            Thread.sleep(300)
+            assertEquals(5, got.size)
+        } finally {
+            hook.stop()
+            EventQueue.invokeAndWait { frame.dispose() }
+        }
+    }
+
+    @Test fun `the hotkey works, and is given back`() {
+        val pressed = CountDownLatch(1)
+        val first = Hotkey { pressed.countDown() }
+        val second = Hotkey {}
+        try {
+            assertTrue(first.set(MuteHotkey.CTRL_ALT_SHIFT_M))
+            assertFalse("taken", second.set(MuteHotkey.CTRL_ALT_SHIFT_M))
+            first.stop()
+            assertTrue(second.set(MuteHotkey.CTRL_ALT_SHIFT_M))
+            second.stop()
+            assertTrue(first.set(MuteHotkey.CTRL_ALT_M))
+        } finally {
+            first.stop(); second.stop()
+        }
+    }
+
+    @Test fun `folders, pointer and power`() {
+        assertTrue(Desktop.pictures().toString().isNotBlank())
+        Desktop.movePointer(120, 130)
+        assertEquals(120 to 130, Desktop.pointer().let { it.x to it.y })
+        Desktop.stayAwake(system = true, screen = true)
+        Desktop.stayAwake(system = false, screen = false)
+        Desktop.capsLockOn
+        Desktop.blockedByWindows("microphone")
+    }
+
+    @Test fun `the media libraries load`() {
+        H264Decoder { _, _, _ -> }.close()
+        val adm = HeadlessAudioDeviceModule()
+        val f = PeerConnectionFactory.builder().setAudioDeviceModule(adm).build()
+        assertTrue(f.getRtpSenderCapabilities(MediaType.VIDEO).codecs.any { it.name == "H264" })
+        f.dispose()
+        adm.dispose()
+        runCatching { MediaDevices.getAudioCaptureDevices() }
+        assertNotNull(MediaDevices.getVideoCaptureDevices())
+    }
+}

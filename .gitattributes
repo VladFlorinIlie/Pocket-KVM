@@ -2,6 +2,7 @@
 *.sh text eol=lf
 gradlew text eol=lf
 *.bat text eol=crlf
-*.jar binary
 *.png binary
 *.jpg binary
+*.ico binary
+*.jar binary

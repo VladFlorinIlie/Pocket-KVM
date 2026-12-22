@@ -8,7 +8,8 @@ about: Report a bug
 **How to make it happen again**
 
 **Your setup**
-- Phone and Android version:
+- Android app or Windows app:
+- Phone and Android version, or Windows version:
 - App version:
 - PiKVM model and kvmd version (Menu, About this PiKVM):
 - Video mode (WebRTC, Direct H.264, MJPEG):

@@ -1,18 +1,15 @@
 # Architecture
 
-Two modules:
+Three modules, all Kotlin:
 
-- **`core`** is plain Kotlin without Android: PiKVM's protocol, input handling, state, macros. It is tested on any computer, also against PiKVM's real server.
-- **`app`** is everything Android: screens (Jetpack Compose), video, sound, camera, storage, the service.
+- **`core`** is PiKVM's protocol, input handling, state and macros. It knows neither Android nor Windows, is used by both apps, and is tested on any computer, also against PiKVM's real server.
+- **`android`** is the Android app: screens (Jetpack Compose), video, sound, camera, storage, the service.
+- **`windows`** is the Windows app: the window (Compose for Desktop), video, sound, camera, storage, keyboard capture, the tray.
 
-```
-            ┌────────────────────────── app ──────────────────────────┐
- fingers ──▶ ScreenArea ─ TouchEngine ─┐                               
- keyboard ─▶ ImeView ─ ImeBuffer ──────┼▶ HidInput ─▶ KvmSession ══ wss /api/ws ══▶ PiKVM
- panels ───▶ Kvm (interface) ──────────┴▶ KvmClient ═══ https /api/... ═════════▶
-                                          KvmState ◀─ StateReducer ◀─ events ◀══
- screen ◀── WebRtcPlayer ◀═ janus/ws + RTP ═▶ │ DirectPlayer ◀═ /api/media/ws │ Mjpeg ◀═ /streamer/stream
-```
+A fix in the protocol belongs in `core`. The two apps' screens look alike and share many names, but are separate code: one is
+for fingers and Android's life cycle, the other for a mouse and several windows.
+
+## Core
 
 | Where | What |
 |---|---|
@@ -23,20 +20,66 @@ Two modules:
 | `core/TouchEngine`, `Viewport` | Gestures and zoom, without Android, so the timing can be tested |
 | `core/Janus` | Signalling for PiKVM's WebRTC plugin |
 | `core/Macro` | Scripts in the web interface's format |
-| `app/session/ActiveSession` | One connection, implementing the `Kvm` interface that the screens see |
-| `app/session/SessionService` | Keeps the microphone, camera and transfers going in the background |
-| `app/session/AppLock` | When the fingerprint lock closes |
-| `app/media` | The three players, camera frames, audio routes |
-| `app/ui` | Screens and panels. They know only `Kvm`, so tests and screenshots use a fake one |
+| `core/VideoSockets` | The other two video streams |
 
-## Things that aren't obvious
-
-- **The camera must match exactly.** PiKVM throws away frames that aren't the size the computer asked for. `ExactSizeProcessor` crops, turns and scales every frame, and WebRTC's own scaling is kept out.
-- **H.264 Baseline only.** PiKVM reads the picture size from the stream and understands only the Baseline profile. The WebRTC library leaves the profile to the phone, so `H264EncoderFactory` sets it. It also uses Android's software encoder when there is no hardware one; without any encoder WebRTC drops the whole connection.
-- **Everything about a WebRTC connection runs on one thread.** Its objects point to native memory, and touching one after it is freed crashes the app.
 - **Janus trickles.** PiKVM's addresses arrive after the offer, or before we have processed it, so early ones wait in a queue.
-- **A new offer for every change.** Turning the microphone on, or the computer opening the webcam, means reconnecting the media. The web interface does the same.
+- **A new offer for every change.** Turning the microphone on, or the computer opening the webcam, means reconnecting the media. The web interface does the same. Muting on Windows only silences the track.
 - **Stereo** needs `stereo=1` added to our answer.
+- **The camera must match exactly.** PiKVM throws away frames that aren't the size the computer asked for, and it reads that size from the stream, which works only with H.264's Baseline profile. Both apps crop and scale every frame themselves, and keep WebRTC's own scaling out.
+- `KeyTable.kt` is generated from kvmd's `keymap.csv`.
+
+## Android
+
+```
+ fingers ──▶ ScreenArea ─ TouchEngine ─┐                               
+ keyboard ─▶ ImeView ─ ImeBuffer ──────┼▶ HidInput ─▶ KvmSession ══ wss /api/ws ══▶ PiKVM
+ panels ───▶ Kvm (interface) ──────────┴▶ KvmClient ═══ https /api/... ═════════▶
+                                          KvmState ◀─ StateReducer ◀─ events ◀══
+ screen ◀── WebRtcPlayer ◀═ janus/ws + RTP ═▶ │ DirectPlayer ◀═ /api/media/ws │ Mjpeg ◀═ /streamer/stream
+```
+
+| Where | What |
+|---|---|
+| `session/ActiveSession` | One connection, implementing the `Kvm` interface that the screens see |
+| `session/SessionService` | Keeps the microphone, camera and transfers going in the background |
+| `session/AppLock` | When the fingerprint lock closes |
+| `media` | The three players, camera frames, audio routes |
+| `ui` | Screens and panels. They know only `Kvm`, so tests and screenshots use a fake one |
+
+- **H.264 Baseline only.** The WebRTC library leaves the profile to the phone, so `H264EncoderFactory` sets it. It also uses Android's software encoder when there is no hardware one; without any encoder WebRTC drops the whole connection.
+- **Everything about a WebRTC connection runs on one thread.** Its objects point to native memory, and touching one after it is freed crashes the app.
+- **Whoever makes a frame frees it.** `ExactSizeProcessor` makes up to two new ones from every camera picture. `CameraFramesTest` counts that all of them are given back.
 - **Late timers.** When the phone is busy, a finger may already have lifted when the hold timer fires. `ScreenArea` checks for waiting events first, otherwise clicks turn into right clicks.
 - **`org.jni_zero` must survive shrinking** or the release build crashes as WebRTC loads. `scripts/check-apk.sh` checks that.
-- `KeyTable.kt` is generated from kvmd's `keymap.csv`.
+
+## Windows
+
+Runs on Java 21, which the program brings along.
+
+```
+ keyboard ─▶ KeyboardHook ─▶ KeyGate ─┐
+ mouse ────▶ ScreenArea ──────────────┼▶ HidInput ─▶ KvmSession ══ wss /api/ws ══▶ PiKVM
+ panels ───▶ Kvm (interface) ─────────┴▶ KvmClient ═══ https /api/... ═════════▶
+                                         KvmState ◀─ StateReducer ◀─ events ◀══
+ window ◀── VideoScreen ◀─ WebRtcPlayer ◀═ janus/ws + RTP ═▶ │ PicturePlayer ◀═ /api/media/ws or /streamer/stream
+```
+
+| Where | What |
+|---|---|
+| `Main` | The windows, the tray, notifications |
+| `App` | What outlives the window: stores, the connection, keyboard and mouse capture |
+| `session/ActiveSession` | One connection, implementing the `Kvm` interface that the screens see |
+| `media/WebRtcPlayer` | Video, sound, microphone and camera over WebRTC |
+| `media/PicturePlayer` | Direct H.264 (decoded by FFmpeg) and MJPEG |
+| `media/VideoScreen` | Holds the newest frame and draws it in any window |
+| `media/Hardware`, `Webcam` | Which devices there are; the camera's frames |
+| `system/KeyGate` | Decides which computer gets a key. Knows nothing of Windows, so it is tested without it |
+| `system/KeyboardHook`, `Desktop` | The calls to Windows |
+| `ui` | Screens and panels. They know only `Kvm`, so tests and screenshots use a fake one |
+
+- **Alt Tab in a window** is awkward, because Alt has already gone to the other computer, and been hidden from Windows, when Tab arrives. `KeyGate` releases it over there and presses it here, marked so the hook lets it pass.
+- **AltGr** arrives from Windows as Ctrl plus AltGr. The Ctrl is invented and gets dropped.
+- **What the WebRTC library hands out has to be given back.** Every video frame must be released, or memory grows by 40 MB a second at 720p. Tracks can't be freed while a sender or transceiver object is still held. Clean-up runs on one thread, step by step, and the video loop survives errors as well as exceptions.
+- **WebRTC picks sound devices by itself** while it starts, so ours are set after that.
+- **Machine code lies next to the program** in `native`, not inside jars, so nothing is unpacked into temporary folders at start. The paths are Java options in `windows/build.gradle.kts`.
+- **Two halves of Compose use the same file names.** The build renames one of them, because jpackage wants everything in one folder.

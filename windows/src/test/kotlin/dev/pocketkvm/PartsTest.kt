@@ -1,0 +1,135 @@
+package dev.pocketkvm
+
+import dev.onvoid.webrtc.media.video.VideoCaptureCapability
+import dev.pocketkvm.data.Device
+import dev.pocketkvm.data.DeviceStore
+import dev.pocketkvm.data.KeyFileSecrets
+import dev.pocketkvm.data.MacroStore
+import dev.pocketkvm.data.SavedMacro
+import dev.pocketkvm.data.SettingsStore
+import dev.pocketkvm.media.Pace
+import dev.pocketkvm.media.bestMode
+import dev.pocketkvm.system.SingleInstance
+import dev.pocketkvm.ui.Notches
+import dev.pocketkvm.ui.size
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+
+class PartsTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val folder get() = tmp.root.toPath()
+
+    @Test fun `sizes and titles`() {
+        assertEquals("790 MB", size(828375040))
+        assertEquals("7.1 GB", size(7654604800))
+        assertEquals("512 B", size(512))
+        assertEquals("100.84.12.7", Device(address = "https://100.84.12.7/").title)
+    }
+
+    @Test fun `settings survive a restart, and a damaged file`() {
+        SettingsStore(folder).update { it.copy(volume = 35, micId = "x") }
+        assertEquals(35, SettingsStore(folder).flow.value.volume)
+        folder.resolve("settings.json").writeText("{ \"volume\": 3")
+        assertEquals(100, SettingsStore(folder).flow.value.volume)
+        assertTrue("the old file is kept aside", folder.resolve("settings.json.damaged").exists())
+    }
+
+    @Test fun `settings of a newer version don't get in the way`() {
+        folder.resolve("settings.json").writeText("""{"volume":20,"somethingNew":true}""")
+        assertEquals(20, SettingsStore(folder).flow.value.volume)
+    }
+
+    @Test fun `passwords and tokens are never written in the clear`() {
+        val s = DeviceStore(folder)
+        val d = Device(name = "Lab", address = "https://10.0.0.2/")
+        s.save(d, "hunter2-ă")
+        s.setToken(d.id, "token-123")
+        val text = folder.resolve("devices.json").readText()
+        assertFalse("hunter2" in text || "token-123" in text)
+        val again = DeviceStore(folder)
+        assertEquals("hunter2-ă", again.password(again[d.id]!!))
+        assertEquals("token-123", again.token(again[d.id]!!))
+    }
+
+    @Test fun `login and certificate belong to one address and account`() {
+        val s = DeviceStore(folder)
+        val d = Device(address = "https://a/")
+        s.save(d, "p"); s.setToken(d.id, "t"); s.setPin(d.id, "AA")
+        s.save(s[d.id]!!.copy(name = "New name"))
+        assertEquals("t", s.token(s[d.id]!!))
+        assertEquals("p", s.password(s[d.id]!!))
+        s.save(s[d.id]!!.copy(user = "other"))
+        assertNull(s.token(s[d.id]!!))
+        assertEquals("AA", s[d.id]!!.pin)
+        s.save(s[d.id]!!.copy(address = "https://b/"))
+        assertNull(s[d.id]!!.pin)
+    }
+
+    @Test fun `key file encryption`() {
+        val s = KeyFileSecrets(folder.resolve("k"))
+        assertNotEquals("same text, different result", s.seal("x"), s.seal("x"))
+        assertEquals("x", KeyFileSecrets(folder.resolve("k")).open(s.seal("x")))
+        assertNull(KeyFileSecrets(folder.resolve("other")).open(s.seal("x")))
+        assertNull(s.open("not base64!"))
+    }
+
+    @Test fun `macros are kept sorted and replaced by name`() {
+        MacroStore(folder).apply { save(SavedMacro("b", "[]")); save(SavedMacro("A", "[]")); save(SavedMacro("b", "[1]")) }
+        assertEquals(listOf(SavedMacro("A", "[]"), SavedMacro("b", "[1]")), MacroStore(folder).macros.value)
+    }
+
+    @Test fun `a second start wakes the first and gives up`() {
+        val shown = CountDownLatch(1)
+        val first = SingleInstance(folder)
+        assertTrue(first.claim { shown.countDown() })
+        // In one process Java refuses the lock with an exception, in two with null; both mean "taken"
+        assertFalse(SingleInstance(folder).claim {})
+        assertTrue(shown.await(3, TimeUnit.SECONDS))
+        first.release()
+        val next = SingleInstance(folder)
+        assertTrue(next.claim {})
+        next.release()
+    }
+
+    private fun mode(w: Int, h: Int, f: Int) = VideoCaptureCapability(w, h, f)
+
+    @Test fun `camera mode`() {
+        val all = listOf(mode(640, 480, 30), mode(1280, 720, 10), mode(1280, 720, 30), mode(1280, 960, 30), mode(1920, 1080, 30), mode(3840, 2160, 30))
+        assertEquals(mode(1280, 720, 30), bestMode(all, 1280, 720, 30))
+        assertEquals(mode(640, 480, 30), bestMode(all, 640, 480, 30))
+        assertEquals("right shape before smaller size", mode(1280, 720, 30), bestMode(all, 960, 540, 30))
+        assertEquals("nothing is big enough: the biggest", mode(640, 480, 30), bestMode(listOf(mode(320, 240, 30), mode(640, 480, 30)), 1280, 720, 30))
+        assertEquals("size before speed", mode(1280, 720, 10), bestMode(listOf(mode(640, 480, 30), mode(1280, 720, 10)), 1280, 720, 30))
+        assertNull(bestMode(emptyList(), 640, 480, 30))
+    }
+
+    @Test fun `camera frames are thinned out evenly`() {
+        fun kept(cameraFps: Int, want: Int): Int { val p = Pace(want); return (0 until cameraFps * 2).count { p.take(it * 1_000_000_000L / cameraFps) } }
+        assertEquals(60.0, kept(60, 30).toDouble(), 1.0)
+        assertEquals("a slower camera loses nothing", 30, kept(15, 30))
+        assertEquals("equal speeds lose nothing", 60, kept(30, 30))
+        assertEquals(20.0, kept(30, 10).toDouble(), 1.0)
+    }
+
+    @Test fun `fine wheels add up to whole notches`() {
+        val got = ArrayList<Pair<Int, Int>>()
+        val n = Notches()
+        repeat(10) { n.add(0f, 0.25f, 1) { x, y -> got += x to y } }
+        assertEquals(listOf(0 to 1, 0 to 1), got)
+        n.add(0f, -1f, 1) { x, y -> got += x to y }
+        assertEquals("turning back counts at once", 0 to -1, got.last())
+        n.add(0f, 1f, 3) { x, y -> got += x to y }
+        assertEquals(0 to 3, got.last())
+    }
+}

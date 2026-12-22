@@ -5,12 +5,12 @@ build/
 .kotlin/
 *.jks
 *.keystore
+*.pfx
 keystore.properties
 testing/.kvmd/
 testing/core*
-/core/bin/
-/app/bin/
 /bin/
+/*/bin/
 .vscode/
 .classpath
 .project
@@ -18,3 +18,4 @@ testing/core*
 local.properties
 testing/.venv/
 __pycache__/
+hs_err_pid*.log

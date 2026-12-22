@@ -1,5 +1,8 @@
-# Builds, signs and publishes the app when a tag containing "release" is pushed, such as release-1.2.0.
-# Needs two repository secrets, see docs/BUILDING.md. Only people who can push tags can start it.
+# Tests, builds and publishes the apps when a tag containing "release" is pushed:
+#   release-1.2.0            both apps
+#   android-release-1.2.0    only the Android app
+#   windows-release-1.2.0    only the Windows app
+# The Android app needs two repository secrets, see docs/BUILDING.md. Only people who can push tags can start this.
 name: Release
 
 on:
@@ -9,14 +12,33 @@ on:
 permissions:
   contents: read
 
+env:
+  TAG: ${{ github.ref_name }}
+
 jobs:
-  release:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        run: |
+          # Windows accepts nothing but numbers
+          version=$(grep -oE '[0-9]+(\.[0-9]+)+' <<< "$TAG" | head -1 || true)
+          if [ -z "$version" ]; then
+            echo "::error::The tag needs a version, such as release-1.2.0"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: version
+    if: ${{ !contains(github.ref_name, 'windows') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    permissions:
-      contents: write # To create the release
     env:
-      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,27 +68,96 @@ jobs:
           printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=pocketkvm\nkeyPassword=%s\n' "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > keystore.properties
 
       - name: Test
-        run: ./gradlew :core:test :app:testDebugUnitTest
+        run: ./gradlew :core:test :android:testDebugUnitTest
 
       - name: Build
         run: |
-          # release-1.2.0 and v1.2.0-release both give 1.2.0; a tag without a number is used as it is
-          version=$(grep -oE '[0-9]+(\.[0-9]+)+' <<< "$TAG" | head -1 || true)
-          version=${version:-${TAG//\//-}}
-          ./gradlew :app:assembleRelease "-PappVersionName=$version" "-PappVersionCode=$(git rev-list --count HEAD)"
-          scripts/check-apk.sh app/build/outputs/apk/release/*.apk
+          ./gradlew :android:assembleRelease "-PappVersionName=$VERSION" "-PappVersionCode=$(git rev-list --count HEAD)"
+          scripts/check-apk.sh android/build/outputs/apk/release/*.apk
           mkdir dist
           for abi in arm64-v8a x86_64; do
-            cp "app/build/outputs/apk/release/app-$abi-release.apk" "dist/PocketKVM-$version-$abi.apk"
+            cp "android/build/outputs/apk/release/android-$abi-release.apk" "dist/PocketKVM-$VERSION-$abi.apk"
           done
-          (cd dist && sha256sum *.apk > SHA256SUMS)
 
       - name: Remove the signing key
         if: always()
         run: rm -f release.jks keystore.properties
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: dist
+          retention-days: 5
+
+  windows:
+    needs: version
+    if: ${{ !contains(github.ref_name, 'android') }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ANDROID_HOME: "" # Leaves the Android app out
+      ANDROID_SDK_ROOT: ""
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Test
+        run: ./gradlew :core:test :windows:test
+
+      - name: Build
+        run: |
+          mkdir dist
+          ./gradlew :windows:portableZip "-PappVersionName=$VERSION"
+          cp windows/build/windows/release/*.zip dist/
+          # The installer's tools are on this machine, but not in PATH
+          export PATH="$PATH:$(cygpath "${WIX:-C:/Program Files (x86)/WiX Toolset v3.14}")/bin"
+          if ./gradlew :windows:installer "-PappVersionName=$VERSION"; then
+            cp windows/build/windows/release/*.msi "dist/PocketKVM-$VERSION-windows-installer.msi"
+          else
+            echo "::warning::There is no installer in this release, see the log. The portable zip is complete."
+          fi
+
+      - name: Start it for a moment
+        shell: pwsh
+        run: scripts/check-program.ps1 "windows/build/windows/program/Pocket KVM/Pocket KVM.exe"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist
+          retention-days: 5
+
+  publish:
+    needs: [android, windows]
+    # One app may have been left out by the tag, but neither may have failed
+    if: ${{ !cancelled() && !failure() && (needs.android.result == 'success' || needs.windows.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # To create the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Pocket KVM ${TAG}"
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          # The release exists already when it was made on the website, or when this is a second attempt
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Pocket KVM ${TAG}"
+          fi

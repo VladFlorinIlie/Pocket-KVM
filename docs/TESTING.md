@@ -2,21 +2,28 @@
 
 | What | Command | Needs |
 |---|---|---|
-| Protocol, gestures, macros | `./gradlew :core:test` | JDK |
-| Screens and settings | `./gradlew :app:testDebugUnitTest` | Android SDK |
-| Screenshots into `app/screenshots` | `./gradlew :app:recordRoborazziDebug` | Android SDK |
-| Against PiKVM's real server code | `testing/run-integration.sh` | Linux, see below |
-| A finished APK | `scripts/check-apk.sh <apk>` | Android SDK |
+| Protocol, input, gestures, macros | `./gradlew :core:test` | JDK 21 |
+| Android: screens and settings | `./gradlew :android:testDebugUnitTest` | Android SDK |
+| Android: screenshots into `android/screenshots` | `./gradlew :android:recordRoborazziDebug` | Android SDK |
+| Android: a finished APK | `scripts/check-apk.sh <apk>` | Android SDK |
+| Windows: screens, keyboard routing, storage, terminal, and screenshots into `windows/screenshots` | `./gradlew :windows:test` | JDK 21 |
+| Windows: the system's own functions, such as hook, hotkey, encryption, media libraries | `gradlew :windows:test` | On Windows; skipped elsewhere |
+| Windows: the finished program | `scripts\check-program.ps1 <exe>` | Windows |
+| Both against PiKVM's real server code | `testing/run-integration.sh` | Linux, see below |
 
 No phone, emulator or PiKVM is needed for any of these.
 
 ## A PiKVM without the hardware
 
 `testing/up.sh` starts PiKVM's own server (`kvmd`), its Janus plugin, the media server and `ttyd`, with fake hardware behind
-them. Log in at https://localhost:8443 with `admin` / `admin`, from the app or a browser. Stop it with `testing/up.sh down`.
+them. Log in at https://localhost:8443 with `admin` / `admin`, from an app or a browser. Stop it with `testing/up.sh down`.
 
-It needs Debian or Ubuntu and the packages listed at the top of the script. The first start downloads and builds PiKVM's parts
-at a known version; set `KVMD_REF` and `USTREAMER_REF` to `master` to try the newest.
+It needs Debian or Ubuntu, also inside WSL 2, and the packages listed at the top of the script. The first start downloads and
+builds PiKVM's parts at a known version; set `KVMD_REF` and `USTREAMER_REF` to `master` to try the newest.
+
+`testing/run-integration.sh` tests `core` against it, which both apps use, and then the whole Windows app: colours in the picture,
+the tone in the computer's sound, a tone sent through the microphone and its silence when muted, the size and profile of every
+webcam frame, files, the terminal, and that memory stays level. `testing/sound.sh` gives it a virtual loudspeaker and microphone.
 
 | To | Do |
 |---|---|
@@ -27,15 +34,23 @@ at a known version; set `KVMD_REF` and `USTREAMER_REF` to `master` to try the ne
 | Go easy on a slow emulator | `KVMD_TEST_LIGHT=1 testing/up.sh` |
 | Hear the microphone | It is written to `/tmp/pocketkvm-test/mic.raw`: `ffplay -f s16le -ar 48000 -ch_layout stereo mic.raw` |
 | Play a computer that opens the webcam | `testing/.kvmd/hostcam 1280 720 30 60 cam.h264` |
+| Run the Windows app on Linux, for development | `./gradlew :windows:run`. The keyboard hook, mute shortcut and some others exist only on Windows |
 
 From an Android emulator the address is `https://10.0.2.2:8443`.
 
-## What only a real device shows
+## By hand before a release
 
-Smoothness and delay, echo cancelling, hardware video encoders, Bluetooth headsets, and how a
-phone maker's Android treats apps in the background. Try these on a phone with a real PiKVM before a release:
+With a real PiKVM. On a phone:
 
 1. Video, sound, microphone and camera together for ten minutes, with the screen off for a part of it
 2. Turning the phone while the camera is on
 3. Switching between Wi-Fi and mobile data
 4. Headset in and out while the microphone is on
+
+On a PC:
+
+1. Video, sound, microphone and camera together for ten minutes, some of it with the window closed
+2. Headset in and out while the microphone is on
+3. Alt Tab and the Windows key, in a window and in full screen
+4. Two screens with different scaling: full screen, the small window, and moving between them
+5. Locking Windows and coming back

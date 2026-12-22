@@ -1,31 +1,54 @@
 # Security
 
-## What the app does
+## What both apps do
 
-- **Only your PiKVM.** The app connects to the addresses you add. The one exception is the STUN server that *your PiKVM* tells it to use for WebRTC, Google's by default; it learns your IP address. Change it on PiKVM, or use Direct H.264, which has none.
+- **Only your PiKVM.** The apps connect to the addresses you add. The one exception is the STUN server that *your PiKVM* tells it to use for WebRTC, Google's by default; it learns your IP address. Change it on PiKVM, or use Direct H.264, which has none. There is no check for updates.
 - **HTTPS by default.** Plain HTTP only if you type `http://`, and the app warns you.
-- **Certificates.** One that Android trusts is accepted. For any other, you see its SHA-256 fingerprint, and the app then accepts only that one for this device. A change stops the connection before your password is sent.
+- **Certificates.** One that Android or Windows trusts is accepted. For any other, you see its SHA-256 fingerprint, and the app then accepts only that one for this PiKVM. A change stops the connection before your password is sent.
+- **Microphone and camera** turn on only when you ask for it, and you can see that they are on: a notification on Android, a red dot in the tray on Windows.
+
+## On Android
+
 - **Passwords** and PiKVM's login token are encrypted with AES-GCM. The key is in Android's keystore and can't leave the device.
 - **No backup** of the app's data to the cloud or to another phone.
-- **Microphone and camera** turn on only when you tap. A notification stays while they run.
 - **Typing** goes through a field that tells keyboards not to learn or suggest. A keyboard app can still see what you type, as anywhere on Android.
 - **Permissions:** network, microphone, camera, Bluetooth headsets, notifications, vibration, fingerprint, and running in the background while the microphone or camera is on or a file is copied. No storage, location or contacts.
 
-## The fingerprint lock
+### The fingerprint lock
 
 It stops somebody who has your unlocked phone from opening the app. It is a lock on the app's door: your saved passwords are
 protected by the keystore, not by the fingerprint, so it doesn't help against someone with root access. If you remove the
 screen lock from your phone, Android has nothing left to check, and you'll need to set one up again to get in.
 
-## What it can't do
+## On Windows
+
+- **Passwords** and PiKVM's login token are encrypted by Windows (DPAPI). Only your Windows account on this computer can read them.
+- **No administrator rights.** The installer puts the app into your own account.
+
+### The keyboard
+
+To pass on the Windows key or Alt Tab, the app has to see keys before Windows acts on them. It uses a keyboard hook for that, as
+remote desktop programs do. The hook exists only while the app's window is in front, connected, and you aren't typing into one of its
+own fields; it is removed as soon as you switch to another program. Keys go to your PiKVM and nowhere else, and are not stored,
+unless you record a macro. The code is in [`KeyboardHook.kt`](../windows/src/main/kotlin/dev/pocketkvm/system/KeyboardHook.kt) and
+[`KeyGate.kt`](../windows/src/main/kotlin/dev/pocketkvm/system/KeyGate.kt).
+
+### No lock of its own
+
+Any program running under your Windows account can ask Windows to decrypt what the app has stored. Lock your computer when you
+leave it.
+
+## What they can't do
 
 Whoever has your PiKVM login controls the computer. Use a strong password, turn on
 [two-factor login](https://docs.pikvm.org/auth/), and reach PiKVM through a VPN and not through an open port.
 
 ## Checking a download
 
-Every release has a `SHA256SUMS` file. `apksigner verify --print-certs PocketKVM-*.apk` shows who signed it; it must be the
-same for every release. Android refuses updates signed by anyone else.
+Every release has a `SHA256SUMS` file. GitHub builds the files from the tagged source; the runs are under **Actions**.
+
+- **Android:** `apksigner verify --print-certs PocketKVM-*.apk` shows who signed it; it must be the same for every release. Android refuses updates signed by anyone else.
+- **Windows:** the files aren't signed, so compare the checksum: `Get-FileHash .\PocketKVM-*.zip` in PowerShell.
 
 ## Reporting a problem
 

@@ -1,0 +1,99 @@
+# Guide for Android
+
+## Connecting
+
+Tap **Add** and enter the address you use in the browser: `pikvm.local`, `192.168.1.50`, `https://kvm.example.com:8443`
+or a path like `https://example.com/kvm`. Without `http://` in front, the app always uses HTTPS.
+
+- If you leave the password empty, the app asks each time.
+- With two-factor login on, the app asks for the code.
+- PiKVM's certificate is normally self-made, so the app shows its fingerprint once and remembers it. If it ever changes, the app stops and tells you. Accept only if you know why.
+
+## The screen on a phone
+
+Upright, you get the picture, a touchpad under it, and mouse buttons. Turned sideways, the picture fills the screen and the
+controls sit in a bar at the side. On a tablet, panels open next to the picture.
+
+| Do this | On the touchpad | On the picture |
+|---|---|---|
+| Tap | Left click where the pointer is | Left click where you touch |
+| Drag | Move the pointer | Move the pointer. When zoomed in, move the view |
+| Drag with the left button held | Tap, then drag at once | Hold, then drag |
+| Hold and let go | | Right click |
+| Two fingers: tap | Right click | Right click |
+| Two fingers: drag | Scroll | Scroll |
+| Two fingers: pinch | Zoom the picture | Zoom |
+| Three fingers: tap, drag | Middle click, move the view | Middle click, move the view |
+
+**Left**, **Middle** and **Right** stay pressed for as long as you hold them, so you can hold one and move with the other
+thumb. The strip at the side scrolls; tap its arrows for one step.
+
+**Clicks you didn't want?** Turn off **Tap to click** under **Menu › Keyboard and mouse › Touch**. The touchpad then only
+moves, scrolls and zooms, and the buttons do the clicking.
+
+If you'd rather use the whole picture as a touchpad, pick that under **Menu › Keyboard and mouse › Touch**.
+
+## Typing
+
+**Keyboard** opens your phone's own keyboard. The row above it has the keys phones lack. Tap Ctrl, Alt, Shift or Win for the
+next key only; hold it to lock it. The keyboard icon at the end of the row opens a full PC keyboard.
+
+**In landscape**, the keyboard lies over the picture so you can see what you type. The drop icon changes how dark the keys
+are. The icon next to it lets the keyboard float: move it by its bar, resize it by the arrows in its corner, and find F-keys
+behind the three dots. **Tt** opens your phone's own keyboard instead, which Android doesn't allow to be see-through. To have
+the keyboard below the picture, or to change any of this, go to **Menu › Keyboard and mouse › Keyboard in landscape**.
+
+**Letters come out wrong?** The computer isn't set to a US layout. Choose its layout under **Text**, then turn on
+**Type through PiKVM's layout** under **Keyboard and mouse**.
+
+A hardware keyboard works as it is. Android keeps some combinations to itself, such as Alt Tab. For those, press the shortcut
+key (right Ctrl unless you change it), then the keys one after another.
+
+A mouse connected to your device works too. If PiKVM's mouse is set to **Relative**, click the picture to capture it, as in a
+game. Escape gives it back.
+
+## Text
+
+**Text** types a whole text on the computer, from the clipboard if you like. It also copies text off the picture: tap
+**Select an area**, drag a box, and the text is on your clipboard. PiKVM does the reading, so
+[OCR](https://docs.pikvm.org/ocr/) has to be set up there with your language.
+
+## Sound, microphone, camera
+
+The three buttons at the top. A green dot means it is really running.
+
+- They need the **WebRTC** video mode and a PiKVM set up for [audio](https://docs.pikvm.org/audio/) and [camera](https://docs.pikvm.org/camera/).
+- The camera starts when a program on the computer opens the webcam. Until then the button is lit without a dot.
+- The microphone and camera never start by themselves. After connecting, the app asks if you want them back.
+- With the microphone on, choose between speaker, earpiece and headset in the panel.
+- **Unprocessed microphone** turns off noise reduction and echo cancelling. Use headphones with it.
+- With the microphone or camera on, the connection stays up when you leave the app or turn the screen off. The notification can end it.
+
+## Virtual drive
+
+Upload an image from your device or a link, pick it, and tap **Plug into the computer**. **Network image** uses a file on
+another server without copying it. While **Let the computer write to it** is on, don't cut PiKVM's power.
+
+Uploads continue in the background.
+
+## Macros
+
+**Record**, do something, **Stop**, **Play**. Exported files work in PiKVM's web interface and the other way round.
+
+## Fingerprint lock
+
+**App settings › Fingerprint lock**. The app then asks for your fingerprint or the device's PIN when it opens, and again
+after it has been out of sight for as long as you choose. While the lock is on, screenshots are blocked and the recent apps
+view is blank. The floating window counts as being in the app.
+
+## When something doesn't work
+
+| Problem | Try |
+|---|---|
+| "No direct route to PiKVM for WebRTC" | Video mode **Direct H.264**. Something between you and PiKVM blocks UDP |
+| Black picture, the computer is on | **Video › Restart video**, or wake the computer with a key |
+| Picture lags | Lower the bitrate or resolution under **Video** |
+| Pointer doesn't move in BIOS or a game | Mouse **Relative** under **Keyboard and mouse** |
+| Keys repeat or stick on a bad network | **Bad connection mode** under **Keyboard and mouse** |
+| Microphone or camera greyed out | Not enabled on PiKVM, see the links above |
+| Keyboard and mouse do nothing | **Reset keyboard and mouse**, then check the USB cable |

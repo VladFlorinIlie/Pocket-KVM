@@ -8,20 +8,31 @@ composeBom = "2026.12.00"
 activity = "1.13.1"
 lifecycle = "2.11.1"
 coreKtx = "1.20.0"
-webrtc = "150.7871.10"
+webrtcAndroid = "150.7871.10"
 termux = "0.118.0"
+composeDesktop = "1.13.0"
+desktopIcons = "1.7.3"
+webrtcDesktop = "1.0.2"
+ffmpeg = "8.1.2-1.5.14"
+javacpp = "1.5.14"
+jna = "5.19.1"
+jediterm = "3.8"
+slf4j = "2.0.17"
 junit = "4.13.2"
 robolectric = "4.18.1"
 roborazzi = "1.82.0"
 
 [libraries]
+# For core, and both apps
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+junit = { module = "junit:junit", version.ref = "junit" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver3", version.ref = "okhttp" }
 okhttp-tls = { module = "com.squareup.okhttp3:okhttp-tls", version.ref = "okhttp" }
+# Android
+coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
@@ -32,12 +43,25 @@ activity-compose = { module = "androidx.activity:activity-compose", version.ref 
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
-webrtc = { module = "io.github.webrtc-sdk:android", version.ref = "webrtc" }
+webrtc-android = { module = "io.github.webrtc-sdk:android", version.ref = "webrtcAndroid" }
 termux-emulator = { module = "com.termux.termux-app:terminal-emulator", version.ref = "termux" }
-junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
 roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
+# Windows
+coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
+desktop-windows = { module = "org.jetbrains.compose.desktop:desktop-jvm-windows-x64", version.ref = "composeDesktop" }
+desktop-linux = { module = "org.jetbrains.compose.desktop:desktop-jvm-linux-x64", version.ref = "composeDesktop" }
+desktop-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeDesktop" }
+desktop-icons = { module = "org.jetbrains.compose.material:material-icons-extended", version.ref = "desktopIcons" }
+desktop-ui-test = { module = "org.jetbrains.compose.ui:ui-test-junit4", version.ref = "composeDesktop" }
+webrtc-desktop = { module = "dev.onvoid.webrtc:webrtc-java", version.ref = "webrtcDesktop" }
+ffmpeg = { module = "org.bytedeco:ffmpeg", version.ref = "ffmpeg" }
+javacpp = { module = "org.bytedeco:javacpp", version.ref = "javacpp" }
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
+jediterm = { module = "org.jetbrains.jediterm:jediterm-core", version.ref = "jediterm" }
+slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

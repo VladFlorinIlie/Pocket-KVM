@@ -2,7 +2,7 @@
 #
 # Cost: standard runners are free in public repositories, pull requests included. While the repository is private,
 # minutes come out of your own allowance, so pull requests from forks are skipped there.
-# Pull requests get a read-only token and no secrets.
+# Windows minutes count more than Linux ones there. Pull requests get a read-only token and no secrets.
 name: Tests
 
 on:
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  app:
+  android:
     # A branch of this repository is already covered by its push
     if: >-
       github.event_name == 'push' ||
@@ -40,16 +40,50 @@ jobs:
       - name: Install the Android SDK parts
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0" > /dev/null || true
       - name: Unit and UI tests
-        run: ./gradlew :core:test :app:testDebugUnitTest
+        run: ./gradlew :core:test :android:testDebugUnitTest
       - name: Lint
-        run: ./gradlew :app:lintDebug
+        run: ./gradlew :android:lintDebug
       - name: Release build
-        run: ./gradlew :app:assembleRelease && scripts/check-apk.sh app/build/outputs/apk/release/*.apk
+        run: ./gradlew :android:assembleRelease && scripts/check-apk.sh android/build/outputs/apk/release/*.apk
       - name: Keep the reports of a failed run
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: reports
+          name: reports-android
+          path: "*/build/reports"
+          retention-days: 5
+
+  windows:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.pull_request.head.repo.full_name != github.repository && github.event.repository.visibility == 'public')
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      ANDROID_HOME: "" # Leaves the Android app out
+      ANDROID_SDK_ROOT: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Tests
+        run: ./gradlew.bat :core:test :windows:test
+      - name: Build the program
+        run: ./gradlew.bat :windows:program
+      - name: Start it for a moment
+        shell: pwsh
+        run: scripts/check-program.ps1 "windows/build/windows/program/Pocket KVM/Pocket KVM.exe"
+      - name: Keep the reports of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-windows
           path: "*/build/reports"
           retention-days: 5
 
@@ -60,12 +94,15 @@ jobs:
       (github.event.pull_request.head.repo.full_name != github.repository && github.event.repository.visibility == 'public')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      ANDROID_HOME: ""
+      ANDROID_SDK_ROOT: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Windows forgets that these are programs
-        run: chmod +x gradlew scripts/*.sh testing/*.sh
+        run: chmod +x gradlew testing/*.sh
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -75,6 +112,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq python3-venv gcc make pkg-config ffmpeg nginx-light janus janus-dev ttyd tesseract-ocr openssl \
+            pulseaudio pulseaudio-utils libgl1 libfontconfig1 libgbm1 libxtst6 libxdamage1 libxcomposite1 libxrandr2 \
             libasound2-dev libspeexdsp-dev libopus-dev libglib2.0-dev libjansson-dev fonts-dejavu-core
           sudo systemctl stop nginx janus ttyd || true
       - run: testing/run-integration.sh

@@ -1,0 +1,443 @@
+package dev.pocketkvm
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.MouseButton as Btn
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import dev.pocketkvm.core.HidEvent
+import dev.pocketkvm.core.Link
+import dev.pocketkvm.core.MouseButton
+import dev.pocketkvm.core.UntrustedCertificateException
+import dev.pocketkvm.data.Device
+import dev.pocketkvm.data.KeyboardPlace
+import dev.pocketkvm.data.MuteHotkey
+import dev.pocketkvm.data.OnClose
+import dev.pocketkvm.data.SystemKeys
+import dev.pocketkvm.data.VideoMode
+import dev.pocketkvm.session.ViewState
+import dev.pocketkvm.ui.AppHooks
+import dev.pocketkvm.ui.EditDeviceScreen
+import dev.pocketkvm.ui.FilePicker
+import dev.pocketkvm.ui.Hooks
+import dev.pocketkvm.ui.KvmScreen
+import dev.pocketkvm.ui.LocalFiles
+import dev.pocketkvm.ui.MiniScreen
+import dev.pocketkvm.ui.Panel
+import dev.pocketkvm.ui.PocketTheme
+import dev.pocketkvm.ui.TextFocus
+import kotlinx.coroutines.flow.MutableStateFlow
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.abs
+
+/** Uses the real screens with a mouse and checks what reaches the computer and the PiKVM API. */
+@OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+class KvmUiTest {
+    @get:Rule val rule = createComposeRule()
+    private val requests = CopyOnWriteArrayList<String>()
+    private val server = MockWebServer().apply {
+        dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests += request.target
+                return MockResponse(body = """{"ok":true,"result":{}}""")
+            }
+        }
+        start()
+    }
+    private val view = MutableStateFlow(ViewState())
+    private val files = object : FilePicker {
+        override fun open(title: String, then: (File) -> Unit) = then(File("/tmp/my.iso"))
+        override fun save(title: String, name: String, then: (File) -> Unit) = then(File("/tmp/$name"))
+    }
+
+    @After fun stop() = server.close()
+
+    private fun open(
+        panel: Panel? = null, keyboard: Boolean = false, hooks: Hooks = Hooks(), ports: Int = 0, full: Boolean = false, grabbed: Boolean = false, setup: FakeKvm.() -> Unit = {},
+    ): FakeKvm {
+        val kvm = FakeKvm(ports, server.url("/").toString()).apply(setup)
+        rule.setContent {
+            CompositionLocalProvider(LocalFiles provides files) {
+                PocketTheme { Box(Modifier.requiredSize(1000.dp, 760.dp)) { KvmScreen(kvm, view, hooks, full, grabbed, startPanel = panel, startKeyboard = keyboard) { Box(it) } } }
+            }
+        }
+        rule.waitForIdle()
+        return kvm
+    }
+
+    private fun tag(text: String) = rule.onNodeWithText(text)
+    private fun icon(name: String) = rule.onNodeWithContentDescription(name)
+    private val screen get() = icon("Remote screen")
+    private fun FakeKvm.moves() = sent.filterIsInstance<HidEvent.Move>()
+    private fun FakeKvm.keys() = sent.filterIsInstance<HidEvent.Key>().joinToString(" ") { it.code + if (it.down) "+" else "-" }
+    private fun relative(kvm: FakeKvm) { kvm.state.value = kvm.state.value.run { copy(hid = hid!!.copy(mouse = hid!!.mouse.copy(absolute = false))) } }
+
+    // ---- Mouse ---------------------------------------------------------------------------------------------------
+
+    @Test fun `clicking the picture clicks exactly there`() {
+        val kvm = open()
+        screen.performMouseInput { moveTo(Offset(width * .25f, height * .5f)); click() }
+        rule.waitForIdle()
+        screen.performMouseInput { moveTo(Offset(width * .25f, height * .5f)); press(); release() }
+        rule.waitForIdle()
+        val m = kvm.moves().last()
+        assertTrue("$m", abs(m.x + 16384) < 200 && abs(m.y) < 300)
+        assertEquals(listOf(HidEvent.Button(MouseButton.LEFT, true), HidEvent.Button(MouseButton.LEFT, false)), kvm.sent.filterIsInstance<HidEvent.Button>().takeLast(2))
+    }
+
+    @Test fun `right button, dragging and wheel`() {
+        val kvm = open()
+        screen.performMouseInput { moveTo(center); press(Btn.Secondary); moveBy(Offset(50f, 0f)) }
+        assertEquals(HidEvent.Button(MouseButton.RIGHT, true), kvm.sent.last { it is HidEvent.Button })
+        screen.performMouseInput { release(Btn.Secondary) }
+        assertEquals(HidEvent.Button(MouseButton.RIGHT, false), kvm.sent.last { it is HidEvent.Button })
+        screen.performMouseInput { scroll(1f) }
+        assertEquals("wheel down", -1, kvm.sent.filterIsInstance<HidEvent.Wheel>().single().delta.y)
+    }
+
+    @Test fun `a relative mouse is grabbed by the first click, which isn't passed on`() {
+        var grabs = 0
+        val kvm = open(hooks = Hooks(grabMouse = { grabs++ })) { relative(this) }
+        screen.performMouseInput { moveTo(center); press(); release() }
+        rule.waitForIdle()
+        assertEquals(1, grabs)
+        assertTrue(kvm.sent.isEmpty())
+    }
+
+    @Test fun `once grabbed, buttons are passed on`() {
+        val kvm = open(grabbed = true) { relative(this) }
+        screen.performMouseInput { moveTo(center); press(); release() }
+        rule.waitForIdle()
+        assertEquals(2, kvm.sent.count { it is HidEvent.Button })
+        assertTrue(kvm.moves().isEmpty())
+    }
+
+    @Test fun `not sending input means nothing is sent`() {
+        val kvm = open(Panel.INPUT)
+        tag("Don't send any input").performClick()
+        tag("Don't send any input").assertIsOn()
+        screen.performMouseInput { moveTo(center); press(); release() }
+        rule.waitForIdle()
+        assertTrue(kvm.sent.isEmpty())
+    }
+
+    @Test fun `zoom maps clicks to the enlarged picture`() {
+        val kvm = open(Panel.VIDEO)
+        tag("2×").performClick()
+        rule.waitForIdle()
+        assertEquals(2f, view.value.viewport.scale, .01f)
+        screen.performMouseInput { moveTo(center) }
+        rule.waitForIdle()
+        assertTrue(abs(kvm.moves().last().x) < 400)
+        tag("Fit").performClick()
+        assertFalse(view.value.viewport.zoomed)
+    }
+
+    // ---- Keyboard --------------------------------------------------------------------------------------------------
+
+    @Test fun `on-screen keys, and ctrl for the next key only`() {
+        val kvm = open(keyboard = true)
+        icon("Ctrl").performClick()
+        icon("C").performClick()
+        icon("A").performClick()
+        assertEquals("ControlLeft+ KeyC+ KeyC- ControlLeft- KeyA+ KeyA-", kvm.keys())
+    }
+
+    @Test fun `keyboard below makes room, over the picture it doesn't`() {
+        val kvm = open()
+        fun height() = screen.fetchSemanticsNode().size.height
+        val before = height()
+        icon("Keyboard").performClick()
+        rule.waitForIdle()
+        assertTrue(height() < before)
+        icon("Floating keyboard").performClick()
+        rule.waitForIdle()
+        assertEquals(KeyboardPlace.FLOATING, kvm.settings.value.keyboardPlace)
+        assertEquals(before, height())
+        val a = icon("A").fetchSemanticsNode().boundsInRoot
+        icon("Move keyboard").performMouseInput { moveTo(center); press(); repeat(10) { moveBy(Offset(-10f, -15f)) }; release() }
+        rule.waitForIdle()
+        val b = icon("A").fetchSemanticsNode().boundsInRoot
+        assertTrue("$a $b", b.left < a.left - 40 && b.top < a.top - 40)
+        assertTrue("moving it must not touch the computer", kvm.sent.none { it is HidEvent.Button || it is HidEvent.Key })
+    }
+
+    @Test fun `questions and text fields keep the keyboard here`() {
+        open(Panel.TEXT)
+        assertFalse(TextFocus.keysStayHere)
+        rule.onNodeWithText("Text to type").performTextInput("x")
+        assertTrue(TextFocus.keysStayHere)
+        screen.performMouseInput { moveTo(center); press(); release() }
+        rule.waitForIdle()
+        assertFalse("a click on the picture gives it back", TextFocus.keysStayHere)
+        tag("Type it").performClick()
+        rule.waitForIdle()
+        assertTrue(TextFocus.keysStayHere)
+        tag("Cancel").performClick()
+        rule.waitForIdle()
+        assertFalse(TextFocus.keysStayHere)
+    }
+
+    @Test fun `who gets alt tab`() {
+        val kvm = open(Panel.INPUT)
+        assertEquals(SystemKeys.FULL_SCREEN, kvm.settings.value.systemKeys)
+        tag("Always").performScrollTo().performClick()
+        assertEquals(SystemKeys.ALWAYS, kvm.settings.value.systemKeys)
+    }
+
+    // ---- Sound, microphone, camera -----------------------------------------------------------------------------------
+
+    @Test fun `microphone, mute and camera from the side bar`() {
+        val kvm = open()
+        icon("Mute").assertDoesNotExist()
+        icon("Microphone").performClick()
+        assertTrue(kvm.settings.value.mic)
+        rule.waitForIdle()
+        icon("Mute").performClick()
+        assertTrue("muted, but still connected", kvm.micMuted.value && kvm.settings.value.mic)
+        rule.waitForIdle()
+        icon("Muted").performClick()
+        assertFalse(kvm.micMuted.value)
+        icon("Camera").performClick()
+        assertTrue(kvm.settings.value.camera)
+    }
+
+    @Test fun `choosing devices`() {
+        val kvm = open(Panel.SOUND)
+        tag("As in Windows (Headphones (Arctis Nova Pro))").performClick()
+        tag("Speakers (Realtek Audio)").performClick()
+        assertEquals("s1", kvm.settings.value.speakerId)
+        tag("As in Windows (Headset Microphone (Arctis Nova Pro))").performClick()
+        tag("Microphone (Webcam)").performClick()
+        assertEquals("m2", kvm.settings.value.micId)
+        tag("The first one (HD Webcam C920)").performScrollTo().performClick()
+        tag("OBS Virtual Camera").performClick()
+        assertEquals("c2", kvm.settings.value.cameraId)
+        rule.waitForIdle()
+        kvm.hardware.value = kvm.hardware.value.copy(microphones = kvm.hardware.value.microphones.take(1))
+        rule.waitForIdle()
+        tag("Not plugged in").assertExists()
+        assertEquals("the choice is kept for when it returns", "m2", kvm.settings.value.micId)
+    }
+
+    @Test fun `last time's microphone needs a yes`() {
+        val kvm = open { lastCall.value = dev.pocketkvm.session.LastCall(mic = true, camera = false) }
+        tag("Turn on your microphone again?").assertExists()
+        assertFalse(kvm.settings.value.mic)
+        tag("Turn on").performClick()
+        assertTrue(kvm.settings.value.mic && !kvm.settings.value.camera)
+        assertEquals(null, kvm.lastCall.value)
+    }
+
+    @Test fun `sound needs WebRTC, and says so`() {
+        val kvm = open(Panel.SOUND) { media.value = media.value.copy(mode = VideoMode.MJPEG) }
+        tag("Switch to WebRTC").performClick()
+        assertEquals(VideoMode.WEBRTC, kvm.settings.value.videoMode)
+    }
+
+    // ---- Windows -------------------------------------------------------------------------------------------------------
+
+    @Test fun `full screen and small window`() {
+        val done = ArrayList<String>()
+        open(hooks = Hooks(fullScreen = { done += "full" }, mini = { done += "mini" }))
+        icon("Full screen").performClick()
+        icon("Small window").performClick()
+        assertEquals(listOf("full", "mini"), done)
+    }
+
+    @Test fun `in full screen the controls hide and come back at the top edge`() {
+        rule.mainClock.autoAdvance = false
+        val kvm = FakeKvm()
+        rule.setContent { CompositionLocalProvider(LocalFiles provides files) { PocketTheme { KvmScreen(kvm, view, Hooks(), isFullScreen = true) { Box(it) } } } }
+        rule.mainClock.advanceTimeBy(200)
+        icon("Leave full screen").assertExists()
+        rule.mainClock.advanceTimeBy(3000)
+        icon("Leave full screen").assertDoesNotExist()
+        icon("Full screen controls").performMouseInput { moveTo(center) }
+        rule.mainClock.advanceTimeBy(300)
+        icon("Leave full screen").assertExists()
+    }
+
+    @Test fun `small window mutes and goes back`() {
+        val kvm = FakeKvm().apply { settings.value = settings.value.copy(mic = true) }
+        var back = 0
+        rule.setContent { PocketTheme { Box(Modifier.requiredSize(420.dp, 236.dp)) { MiniScreen(kvm, view, { back++ }, {}, { it() }) { Box(it) } } } }
+        icon("Mute").assertDoesNotExist()
+        icon("Move the small window").performMouseInput { moveTo(center) }
+        rule.waitForIdle()
+        icon("Mute").performClick()
+        assertTrue(kvm.micMuted.value)
+        icon("Back to the big window").performClick()
+        assertEquals(1, back)
+        assertTrue("it only shows", kvm.sent.isEmpty())
+    }
+
+    @Test fun `app settings`() {
+        var start = false
+        val kvm = open(Panel.APP, hooks = Hooks(app = AppHooks({ listOf(Device(id = "7", name = "Lab")) }, true, { start }, { start = it })))
+        tag("Quits").performClick()
+        assertEquals(OnClose.QUIT, kvm.settings.value.onClose)
+        tag("Ctrl Alt Shift M").performClick()
+        tag("Pause").performClick()
+        assertEquals(MuteHotkey.PAUSE, kvm.settings.value.muteHotkey)
+        tag("Start with Windows").performClick()
+        assertTrue(start)
+        tag("Nothing").performClick()
+        tag("Lab").performClick()
+        assertEquals("7", kvm.settings.value.connectAtStart)
+    }
+
+    // ---- The rest, as in the Android app -----------------------------------------------------------------------------------
+
+    @Test fun `power asks first and does nothing on cancel`() {
+        val kvm = open(Panel.POWER)
+        tag("Hold power to force off").performClick()
+        tag("Cancel").performClick()
+        assertTrue(kvm.calls.isEmpty())
+        tag("Hold power to force off").performClick()
+        tag("Force off").performClick()
+        assertEquals(listOf("atx power_long"), kvm.calls)
+    }
+
+    @Test fun `drive talks to the right endpoints`() {
+        val kvm = open(Panel.DRIVE)
+        tag("Plug into the remote computer").performClick()
+        tag("USB stick").performClick()
+        tag("memtest86-usb.img").performScrollTo().performClick()
+        assertEquals(listOf("/api/msd/set_connected?connected=1", "/api/msd/set_params?cdrom=0", "/api/msd/set_params?image=memtest86-usb.img"), requests.toList())
+        tag("Upload from this computer").performScrollTo().performClick()
+        tag("Download").performScrollTo().performClick()
+        assertEquals(listOf("upload my.iso", "download debian-13.2.0-amd64-netinst.iso to debian-13.2.0-amd64-netinst.iso"), kvm.calls.takeLast(2))
+    }
+
+    @Test fun `image can't be changed while plugged in`() {
+        open(Panel.DRIVE) { state.value = state.value.copy(msd = state.value.msd!!.copy(drive = state.value.msd!!.drive.copy(connected = true))) }
+        tag("Unplug").assertExists()
+        tag("memtest86-usb.img").performScrollTo().assertIsNotEnabled()
+    }
+
+    @Test fun `deleting an image needs a yes`() {
+        open(Panel.DRIVE)
+        tag("Delete").performScrollTo().performClick()
+        assertTrue(requests.isEmpty())
+        rule.onAllNodes(hasText("Delete"))[1].performClick()
+        assertEquals("/api/msd/remove?image=debian-13.2.0-amd64-netinst.iso", requests.single())
+    }
+
+    @Test fun `typing text confirms and sends`() {
+        val kvm = open(Panel.TEXT)
+        rule.onNodeWithText("Text to type").performTextInput("sudo reboot")
+        tag("Type it").performClick()
+        tag("Type 11 characters?").assertExists()
+        tag("Type").performClick()
+        assertEquals(listOf("paste sudo reboot"), kvm.calls)
+    }
+
+    @Test fun `shortcuts and screenshot`() {
+        val kvm = open(Panel.SHORTCUTS)
+        tag("Ctrl Alt Del").performClick()
+        icon("Menu").performClick()
+        tag("Video").performScrollTo().performClick()
+        tag("Screenshot").performClick()
+        assertEquals(listOf("ControlLeft+AltLeft+Delete", "screenshot"), kvm.calls)
+    }
+
+    @Test fun `gpio button marked for confirmation asks`() {
+        val kvm = open(Panel.GPIO)
+        tag("Open").performClick()
+        assertTrue(kvm.calls.isEmpty())
+        tag("Yes").performClick()
+        assertEquals(listOf("pulse door"), kvm.calls)
+    }
+
+    @Test fun `switching ports warns when the drive is in use`() {
+        open(Panel.SWITCH, ports = 4) { state.value = state.value.copy(msd = state.value.msd!!.copy(drive = state.value.msd!!.drive.copy(connected = true))) }
+        tag("Laptop").performClick()
+        assertTrue(requests.isEmpty())
+        rule.onAllNodes(hasText("Switch")).let { it[it.fetchSemanticsNodes().lastIndex].performClick() }
+        assertEquals("/api/switch/set_active?port=1", requests.single())
+    }
+
+    @Test fun `video settings reach the streamer`() {
+        val kvm = open(Panel.VIDEO)
+        tag("Direct H.264").performScrollTo().performClick()
+        assertEquals(VideoMode.DIRECT, kvm.settings.value.videoMode)
+        tag("90°").performScrollTo().performClick()
+        assertEquals(90, kvm.settings.value.orientation)
+    }
+
+    @Test fun `menu shows state and hides what the device lacks`() {
+        open(Panel.MENU) { state.value = state.value.copy(gpio = null, atx = null, info = state.value.info.copy(extras = null)) }
+        tag("debian-13.2.0-amd64-netinst.iso, not plugged in").assertExists()
+        for (gone in listOf("Power", "Terminal", "Switch")) tag(gone).assertDoesNotExist()
+    }
+
+    @Test fun `unknown certificate - nothing is trusted until the button is pressed`() {
+        var trusted: String? = null
+        open(hooks = Hooks(trust = { trusted = it })) { link.value = Link.NeedsTrust(UntrustedCertificateException("AA:BB", "CN=x", changed = true)) }
+        tag("This PiKVM's certificate has changed").assertExists()
+        assertEquals(null, trusted)
+        tag("Trust the new one").performClick()
+        assertEquals("AA:BB", trusted)
+    }
+
+    @Test fun `two-factor code`() {
+        val kvm = open { link.value = Link.NeedsLogin(twoFactor = true) }
+        tag("Sign in").assertIsNotEnabled()
+        rule.onNodeWithText("Code").performTextInput("123 456")
+        tag("Sign in").performClick()
+        assertEquals(listOf("signIn 123456"), kvm.calls)
+    }
+
+    @Test fun `text marking maps to picture pixels`() {
+        val kvm = open(Panel.TEXT)
+        tag("Select an area").performScrollTo().performClick()
+        rule.waitForIdle()
+        val p = view.value.viewport
+        fun at(x: Float, y: Float) = p.toView(x, y).let { Offset(it.first, it.second) }
+        icon("Drag over the text to copy").performMouseInput { moveTo(at(.25f, .25f)); press(); moveTo(at(.5f, .5f)); moveTo(at(.75f, .75f)); release() }
+        tag("Copy text").performClick()
+        val (l, t, r, b) = kvm.calls.single().removePrefix("ocr ").split(",").map(String::toInt)
+        assertTrue("$l $t $r $b", abs(l - 320) < 4 && abs(t - 180) < 4 && abs(r - 960) < 4 && abs(b - 540) < 4)
+        assertTrue("marking must not move the mouse there", kvm.sent.isEmpty())
+    }
+
+    @Test fun `adding a device`() {
+        var saved: Pair<Device, String?>? = null
+        rule.setContent { PocketTheme { EditDeviceScreen(null, { d, p -> saved = d to p }, {}, {}) } }
+        tag("Save").assertIsNotEnabled()
+        rule.onNodeWithText("Address").performTextInput("pikvm.lan")
+        rule.onNodeWithText("Password").performTextInput("secret")
+        rule.onNodeWithText("Password").performKeyInput { pressKey(Key.Enter) }
+        assertEquals("https://pikvm.lan/" to "secret", saved!!.first.address to saved!!.second)
+    }
+}
