@@ -100,7 +100,8 @@ class TerminalModel(private val send: (ByteArray) -> Unit) : AutoCloseable {
         override fun setCursor(x: Int, y: Int) { cursorX = x; cursorY = y }
         override fun setCursorShape(shape: CursorShape?) {}
         override fun beep() {}
-        override fun requestResize(size: TermSize, origin: RequestOrigin?, x: Int, y: Int, h: JediTerminal.ResizeHandler?) {}
+        override fun requestResize(size: TermSize, origin: RequestOrigin, x: Int, y: Int, h: JediTerminal.ResizeHandler) =
+            buffer.resize(size, origin, x, y, h, null) // The library leaves this to the display
         override fun scrollArea(top: Int, size: Int, dy: Int) {}
         override fun setCursorVisible(visible: Boolean) { cursorVisible = visible }
         override fun setScrollingEnabled(enabled: Boolean) { hasHistory = enabled }
@@ -118,7 +119,9 @@ class TerminalModel(private val send: (ByteArray) -> Unit) : AutoCloseable {
         })
     }
 
-    private val arrived = LinkedBlockingQueue<CharArray>()
+    /** Text from the host, or a new size. Both go to the emulator in the order they came, on its own thread. */
+    private class Input(val text: CharArray = CharArray(0), val size: TermSize? = null)
+    private val arrived = LinkedBlockingQueue<Input>()
     private val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE).onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPLACE)
     private var rest = ByteArray(0)
     @Volatile private var closed = false
@@ -135,9 +138,11 @@ class TerminalModel(private val send: (ByteArray) -> Unit) : AutoCloseable {
             while (at >= now.size) {
                 // Output that never pauses has to be seen too, but not every line of it
                 if (arrived.isEmpty() || System.nanoTime() - drawn > 33_000_000) { drawn = System.nanoTime(); _version.intValue++ }
-                now = arrived.take()
-                at = 0
+                val next = arrived.take()
                 if (closed) throw TerminalDataStream.EOF()
+                next.size?.let { terminal.resize(it, RequestOrigin.User) }
+                now = next.text
+                at = 0
             }
             return now[at++]
         }
@@ -165,13 +170,10 @@ class TerminalModel(private val send: (ByteArray) -> Unit) : AutoCloseable {
         decoder.decode(all, out, false)
         rest = ByteArray(all.remaining()).also(all::get)
         out.flip()
-        if (out.hasRemaining()) arrived.put(CharArray(out.remaining()).also { out.get(it) })
+        if (out.hasRemaining()) arrived.put(Input(CharArray(out.remaining()).also { out.get(it) }))
     }
 
-    fun resize(cols: Int, rows: Int) {
-        terminal.resize(TermSize(cols.coerceAtLeast(5), rows.coerceAtLeast(2)), RequestOrigin.User)
-        _version.intValue++
-    }
+    fun resize(cols: Int, rows: Int) = arrived.put(Input(size = TermSize(cols.coerceAtLeast(5), rows.coerceAtLeast(2))))
 
     /** Bytes for a key without a character, as the running program expects them (arrow keys differ in vi, say). */
     fun key(awtCode: Int, ctrl: Boolean, alt: Boolean, shift: Boolean): ByteArray? = when (awtCode) {
@@ -209,7 +211,7 @@ class TerminalModel(private val send: (ByteArray) -> Unit) : AutoCloseable {
 
     override fun close() {
         closed = true
-        arrived.put(CharArray(0))
+        arrived.put(Input())
         worker.interrupt()
     }
 

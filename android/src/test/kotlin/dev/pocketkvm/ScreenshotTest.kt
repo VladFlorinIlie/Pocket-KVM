@@ -46,6 +46,10 @@ import org.robolectric.annotation.GraphicsMode
 
 private const val PHONE = "w411dp-h891dp-port-420dpi"
 private const val PHONE_WIDE = "w891dp-h411dp-land-420dpi"
+/** The same phone with the size of buttons and text set to 150 and 70 percent. */
+private const val PHONE_BIG = "w274dp-h594dp-port-630dpi"
+private const val PHONE_BIG_WIDE = "w594dp-h274dp-land-630dpi"
+private const val PHONE_TINY = "w587dp-h1272dp-port-294dpi"
 private const val TABLET = "w1280dp-h800dp-land-240dpi"
 private const val TABLET_TALL = "w800dp-h1280dp-port-240dpi"
 
@@ -78,6 +82,15 @@ class ScreenshotTest {
         }
 
     @Test fun phone() = session("phone")
+    @Test fun bigButtons() = session("size-150", PHONE_BIG)
+    @Test fun bigMenu() = session("size-150-menu", PHONE_BIG, panel = Panel.MENU)
+    @Test fun bigSettings() = session("size-150-settings", PHONE_BIG, panel = Panel.APP)
+    @Test fun bigTyping() = session("size-150-typing", PHONE_BIG, typing = Typing.PC)
+    @Test fun bigWide() = session("size-150-wide", PHONE_BIG_WIDE)
+    @Test fun bigWideTyping() = session("size-150-wide-typing", PHONE_BIG_WIDE, typing = Typing.PC)
+    @Test fun bigWideMenu() = session("size-150-wide-menu", PHONE_BIG_WIDE, panel = Panel.MENU)
+    @Test fun tinyButtons() = session("size-70", PHONE_TINY)
+    @Test fun tinyTyping() = session("size-70-typing", PHONE_TINY, typing = Typing.PC)
     @Test fun phoneTyping() = session("phone-typing", typing = Typing.PHONE)
     @Test fun phonePcKeyboard() = session("phone-pc-keyboard", typing = Typing.PC)
     @Test fun phoneMenu() = session("phone-menu", panel = Panel.MENU, kvm = FakeKvm(4))

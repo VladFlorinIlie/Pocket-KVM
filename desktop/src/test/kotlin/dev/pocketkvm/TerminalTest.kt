@@ -68,6 +68,20 @@ class TerminalTest {
         eventually { sent.clear(); t.paste("a\nb\u001b[201~rm"); sent.toByteArray().decodeToString() == "\u001b[200~a\rb[201~rm\u001b[201~" }
     }
 
+    @Test fun `a prompt below the first 24 lines shows once the terminal is as tall as the window`() {
+        val prompt = "[\u001b[1;36mkvmd-webterm\u001b[0m@pikvm \u001b[1;34m~\u001b[0m]$ "
+        repeat(28) { t.feed("welcome $it\r\n".toByteArray()) }
+        t.feed(prompt.toByteArray())
+        t.resize(81, 39)
+        t.feed("\r\u001b[K$prompt\r\n${prompt}echo hi".toByteArray())
+        eventually { t.cursorY == 30 && t.cursorX == 31 }
+        assertEquals("welcome 0", t.text(0 to 0, 80 to 0))
+        assertEquals("[kvmd-webterm@pikvm ~]$ \n[kvmd-webterm@pikvm ~]$ echo hi", t.text(0 to 28, 80 to 29).replace("$\n", "$ \n"))
+        t.resize(60, 12)
+        eventually { t.buffer.height == 12 && t.cursorY == 12 }
+        assertEquals("[kvmd-webterm@pikvm ~]$ echo hi", t.text(0 to 11, 59 to 11))
+    }
+
     @Test fun `survives resizing and long output`() {
         t.resize(40, 10)
         repeat(500) { t.feed("line $it\r\n".toByteArray()) }

@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -45,6 +46,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,9 +54,19 @@ import dev.pocketkvm.core.HidInput
 import dev.pocketkvm.core.KeyboardLeds
 import dev.pocketkvm.core.Keys
 import dev.pocketkvm.core.Latch
+import kotlin.math.roundToInt
 
 /** Set for keys that lie over the picture: how dark they are, from 0 to 1. */
 val LocalKeyOpacity = compositionLocalOf<Float?> { null }
+
+/** A label that is too big for its key gets smaller instead of being cut off. */
+private fun Modifier.shrinkToFit() = layout { label, room ->
+    val p = label.measure(Constraints())
+    val scale = minOf(1f, (room.maxWidth - 2.dp.toPx()) / p.width.coerceAtLeast(1), room.maxHeight / p.height.coerceAtLeast(1).toFloat()).coerceAtLeast(.1f)
+    val w = (p.width * scale).roundToInt()
+    val h = (p.height * scale).roundToInt()
+    layout(w, h) { p.placeWithLayer((w - p.width) / 2, (h - p.height) / 2) { scaleX = scale; scaleY = scale } }
+}
 
 /** One key. Goes down and up with the mouse button; modifiers stick instead: click for one key, hold to lock. */
 @Composable
@@ -116,10 +128,10 @@ fun KeyCap(
         val ink = if (latch != null) Ink.onAccent else Ink.text
         // Keys over the picture are lower, so both characters go side by side
         val sideBySide = overlay && shifted != null
-        if (sideBySide) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (sideBySide) Row(Modifier.shrinkToFit(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(label, color = ink, fontSize = 16.sp, maxLines = 1, softWrap = false, style = halo)
             Text(shifted, color = ink.copy(alpha = .75f), fontSize = 11.sp, maxLines = 1, softWrap = false, style = halo)
-        } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        } else Column(Modifier.shrinkToFit(), horizontalAlignment = Alignment.CenterHorizontally) {
             if (shifted != null) Text(shifted, fontSize = 11.sp, lineHeight = 12.sp, color = if (latch != null) ink else Ink.soft, style = halo)
             Text(
                 label, color = ink, textAlign = TextAlign.Center, maxLines = 1, softWrap = false,

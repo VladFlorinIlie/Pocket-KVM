@@ -61,9 +61,9 @@ class ScreenshotTest {
 
     private val desktop = Image.makeFromEncoded(FakeKvm::class.java.getResource("/desktop.jpg")!!.readBytes()).toComposeImageBitmap()
 
-    private fun shot(name: String, width: Int = 1320, height: Int = 820, scale: Float = 1f, pointer: Offset? = null, content: @Composable () -> Unit) {
+    private fun shot(name: String, width: Int = 1320, height: Int = 820, scale: Float = 1f, pointer: Offset? = null, size: Int = 100, content: @Composable () -> Unit) {
         ImageComposeScene((width * scale).toInt(), (height * scale).toInt(), Density(scale)) {
-            CompositionLocalProvider(LocalFiles provides NoFiles) { PocketTheme { Surface(Modifier.fillMaxSize()) { content() } } }
+            CompositionLocalProvider(LocalFiles provides NoFiles) { PocketTheme(size) { Surface(Modifier.fillMaxSize()) { content() } } }
         }.use { scene ->
             var t = 0L
             fun settle() = repeat(8) { scene.render(t); t += 100_000_000; Thread.sleep(8) }
@@ -77,8 +77,8 @@ class ScreenshotTest {
 
     private fun session(
         name: String, panel: Panel? = null, keyboard: Boolean = false, kvm: FakeKvm = FakeKvm(), full: Boolean = false, width: Int = 1320, height: Int = 820,
-        scale: Float = 1f, pointer: Offset? = null,
-    ) = shot(name, width, height, scale, pointer) {
+        scale: Float = 1f, pointer: Offset? = null, size: Int = 100,
+    ) = shot(name, width, height, scale, pointer, size) {
         KvmScreen(
             kvm, remember { MutableStateFlow(ViewState()) }, Hooks(app = hooks), isFullScreen = full, startPanel = panel, startKeyboard = keyboard,
             selfView = { Box(it.background(Color(0xFF3A5068))) },
@@ -120,6 +120,11 @@ class ScreenshotTest {
     @Test fun fullScreen() = session("full-screen", full = true, kvm = talking(), width = 1920, height = 1080)
     @Test fun small() = session("window-small", kvm = talking(), width = 720, height = 460)
     @Test fun highDpi() = session("window-150-percent", Panel.MENU, scale = 1.5f, width = 1100, height = 700)
+    @Test fun size80() = session("size-80", Panel.MENU, size = 80)
+    @Test fun size150() = session("size-150", Panel.APP, size = 150)
+    @Test fun size200() = session("size-200", Panel.MENU, kvm = talking(), size = 200)
+    @Test fun size200Keyboard() = session("size-200-keyboard", keyboard = true, size = 200, width = 1920, height = 1080)
+    @Test fun size200Small() = session("size-200-small", Panel.APP, kvm = talking(), size = 200, width = 720, height = 460)
     @Test fun mini() = shot("mini", 420, 236, pointer = Offset(200f, 100f)) {
         MiniScreen(talking(), remember { MutableStateFlow(ViewState()) }, {}, {}, { it() }) { m -> Image(desktop, null, m, contentScale = ContentScale.FillBounds) }
     }

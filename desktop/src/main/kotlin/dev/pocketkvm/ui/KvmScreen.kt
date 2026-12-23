@@ -209,6 +209,8 @@ fun KvmScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink.ground).dropFile(canUpload) { dropped = it }) {
         val tall = maxHeight >= 640.dp
+        // With big buttons in a small window the picture still needs a place
+        val panelWidth = minOf(360.dp, maxWidth * .55f)
         Row(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 if (!isFullScreen) StatusBar(kvm, media, link, state)
@@ -227,7 +229,7 @@ fun KvmScreen(
                     PcKeyboard(kvm.input, leds, Modifier.fillMaxWidth().height(if (tall) 250.dp else 200.dp))
                 }
             }
-            if (p != null) PanelFrame(p, fromMenu, ::closePanel, Modifier.width(360.dp).fillMaxHeight()) {
+            if (p != null) PanelFrame(p, fromMenu, ::closePanel, Modifier.width(panelWidth).fillMaxHeight()) {
                 PanelBody(p, kvm, view, selfView, hooks, ::open, startOcr = { ocr = true; panel = null; keyboard = false }, leave = ::leave)
             }
             if (!isFullScreen) Rail(kvm, media, panel, keyboard, labels = tall, open = { open(if (panel == it) null else it) }, keys = { keyboard = !keyboard }, hooks = hooks, leave = ::leave)

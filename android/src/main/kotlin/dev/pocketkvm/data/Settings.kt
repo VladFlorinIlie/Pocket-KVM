@@ -71,6 +71,8 @@ data class Settings(
     val pictureInPicture: Boolean = true,
     val keepScreenOn: Boolean = true,
     val drivesByDate: Boolean = false,
+    /** Of buttons and text, in percent of what the phone is set to. */
+    val interfaceSize: Int = 100,
 ) {
     fun inputOptions(muted: Boolean) = InputOptions(
         muted = muted, badLink = badLink, swapCtrlCaps = swapCtrlCaps, syncCaps = syncCaps, magicKey = magicKey,

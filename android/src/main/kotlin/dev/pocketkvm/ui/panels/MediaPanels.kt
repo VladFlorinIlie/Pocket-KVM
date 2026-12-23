@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.pocketkvm.core.encoderHoldsBack
 import dev.pocketkvm.data.VideoMode
 import dev.pocketkvm.media.AudioRoute
 import dev.pocketkvm.session.Kvm
@@ -167,6 +168,9 @@ fun VideoPanel(kvm: Kvm, screenshot: () -> Unit) {
             Note("0 gives the lowest delay on a good network.")
         }
         SliderRow("Frame rate limit", a.fps ?: 0, st.limits.fps.min..st.limits.fps.max, format = { if (it == 0) "none" else "$it fps" }) { v -> set("Frame rate") { setStreamParams(fps = v) } }
+        if (m.mode != VideoMode.MJPEG && encoderHoldsBack(a.fps, m.width, m.height, m.fps)) {
+            Note("PiKVM itself sends at most 30 fps in pictures over 1280×720. A V4 can be set up for 60, see docs.pikvm.org/video.")
+        }
         if (st.features.quality) SliderRow("JPEG quality", a.quality ?: 80, 5..100, 5, format = { "$it%" }) { v -> set("Quality") { setStreamParams(quality = v) } }
         if (st.features.resolution) {
             PickRow("Resolution", (st.limits.resolutions + listOfNotNull(a.resolution)).distinct().map { it to it }, a.resolution) { v -> set("Resolution") { setStreamParams(resolution = v) } }

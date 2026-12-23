@@ -39,6 +39,18 @@ class PartsTest {
         assertEquals("F12", keyName(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_F12)))
     }
 
+    @Test fun `a prompt below the first 24 lines shows once the terminal is as tall as the screen`() {
+        val t = TerminalModel({}, {})
+        repeat(28) { t.feed("welcome $it\r\n".toByteArray()) }
+        t.feed("$ ".toByteArray())
+        t.resize(60, 39)
+        t.feed("\r\u001b[K$ \r\n$ echo hi".toByteArray())
+        val lines = t.emulator.screen.transcriptText.trimEnd().lines()
+        assertEquals("welcome 0", lines.first())
+        assertEquals("$ echo hi", lines.last())
+        assertEquals(29, t.emulator.cursorRow)
+    }
+
     @Test fun `terminal keys follow the running program`() {
         val t = TerminalModel({}, {})
         assertArrayEquals("\u001b[A".toByteArray(), t.key("ArrowUp", ctrl = false, alt = false))

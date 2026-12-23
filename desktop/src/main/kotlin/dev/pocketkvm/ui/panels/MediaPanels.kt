@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import dev.pocketkvm.core.encoderHoldsBack
 import dev.pocketkvm.data.MuteHotkey
 import dev.pocketkvm.data.Here
 import dev.pocketkvm.data.VideoMode
@@ -58,8 +59,8 @@ fun SoundPanel(kvm: Kvm, selfView: @Composable (Modifier) -> Unit) {
     val f = m.features
 
     /** What is plugged in, plus the chosen one if it isn't right now. */
-    fun choices(all: List<Plugged>, usual: String?, chosen: String, first: String): List<Pair<String, String>> = buildList {
-        add("" to (all.firstOrNull { it.id == usual }?.let { "$first (${it.name})" } ?: first))
+    fun choices(all: List<Plugged>, usual: String?, chosen: String, first: String, none: String): List<Pair<String, String>> = buildList {
+        add("" to (all.firstOrNull { it.id == usual }?.let { "$first (${it.name})" } ?: if (all.isEmpty()) none else first))
         all.forEach { add(it.id to it.name) }
         if (chosen.isNotEmpty() && all.none { it.id == chosen }) add(chosen to "Not plugged in")
     }
@@ -68,7 +69,7 @@ fun SoundPanel(kvm: Kvm, selfView: @Composable (Modifier) -> Unit) {
         if (f?.audio == false) Note("This PiKVM isn't set up to capture sound.")
         SwitchRow("Play sound", s.sound, f?.audio != false) { on -> kvm.configure { it.copy(sound = on) } }
         if (s.sound) {
-            PickRow("Speaker", choices(hw.speakers, hw.defaultSpeaker, s.speakerId, "As in ${Here.name}"), s.speakerId, below = true) { v -> kvm.configure { it.copy(speakerId = v) } }
+            PickRow("Speaker", choices(hw.speakers, hw.defaultSpeaker, s.speakerId, "As in ${Here.name}", "None found"), s.speakerId, below = true) { v -> kvm.configure { it.copy(speakerId = v) } }
             SliderRow("Volume", s.volume, 0..100, 5, format = { "$it%" }) { v -> kvm.configure { it.copy(volume = v) } }
             Level(m.soundLevel, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(4.dp), "Sound level")
         }
@@ -76,7 +77,7 @@ fun SoundPanel(kvm: Kvm, selfView: @Composable (Modifier) -> Unit) {
     Group("Microphone") {
         if (f?.mic == false) Note("The microphone isn't enabled on this PiKVM. See docs.pikvm.org/audio.")
         SwitchRow("Send my microphone", s.mic, f?.mic != false, detail = "The computer sees it as a USB microphone") { kvm.microphone(it) }
-        PickRow("Microphone", choices(hw.microphones, hw.defaultMicrophone, s.micId, "As in ${Here.name}"), s.micId, below = true) { v -> kvm.configure { it.copy(micId = v) } }
+        PickRow("Microphone", choices(hw.microphones, hw.defaultMicrophone, s.micId, "As in ${Here.name}", "None found"), s.micId, below = true) { v -> kvm.configure { it.copy(micId = v) } }
         if (s.mic) {
             if (hw.micBlocked) Blocked("microphone", "microphone")
             m.micProblem?.let { Note(it, color = Ink.bad) }
@@ -88,7 +89,7 @@ fun SoundPanel(kvm: Kvm, selfView: @Composable (Modifier) -> Unit) {
     Group("Camera") {
         if (f?.camera?.enabled == false) Note("The camera isn't enabled on this PiKVM. See docs.pikvm.org/camera.")
         SwitchRow("Send my camera", s.camera, f?.camera?.enabled != false, detail = "The computer sees it as a USB webcam") { kvm.webcam(it) }
-        PickRow("Camera", choices(hw.cameras, hw.cameras.firstOrNull()?.id, s.cameraId, "The first one"), s.cameraId, below = true) { v -> kvm.configure { it.copy(cameraId = v) } }
+        PickRow("Camera", choices(hw.cameras, hw.cameras.firstOrNull()?.id, s.cameraId, "Automatic", "None found"), s.cameraId, below = true) { v -> kvm.configure { it.copy(cameraId = v) } }
         if (s.camera && f?.camera?.enabled == true) {
             if (hw.cameraBlocked) Blocked("camera", "webcam")
             val req = m.cameraRequest
@@ -165,6 +166,9 @@ fun VideoPanel(kvm: Kvm, view: MutableStateFlow<ViewState>, fitWindow: () -> Uni
             Note("0 gives the lowest delay on a good network.")
         }
         SliderRow("Frame rate limit", a.fps ?: 0, st.limits.fps.min..st.limits.fps.max, format = { if (it == 0) "none" else "$it fps" }) { v -> set("Frame rate") { setStreamParams(fps = v) } }
+        if (m.mode != VideoMode.MJPEG && encoderHoldsBack(a.fps, m.width, m.height, m.fps)) {
+            Note("PiKVM itself sends at most 30 fps in pictures over 1280×720. A V4 can be set up for 60, see docs.pikvm.org/video.")
+        }
         if (st.features.quality) SliderRow("JPEG quality", a.quality ?: 80, 5..100, 5, format = { "$it%" }) { v -> set("Quality") { setStreamParams(quality = v) } }
         if (st.features.resolution) {
             PickRow("Resolution", (st.limits.resolutions + listOfNotNull(a.resolution)).distinct().map { it to it }, a.resolution) { v -> set("Resolution") { setStreamParams(resolution = v) } }

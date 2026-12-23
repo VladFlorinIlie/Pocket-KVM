@@ -20,8 +20,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -64,6 +66,7 @@ import dev.pocketkvm.system.AppAction
 import dev.pocketkvm.system.Desktop
 import dev.pocketkvm.system.ScanCodes
 import dev.pocketkvm.system.SingleInstance
+import dev.pocketkvm.system.WholeScreen
 import dev.pocketkvm.ui.AppHooks
 import dev.pocketkvm.ui.AppSettingsScreen
 import dev.pocketkvm.ui.DevicesScreen
@@ -89,6 +92,7 @@ import java.awt.Rectangle
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
 import kotlin.system.exitProcess
+import kotlinx.coroutines.launch
 
 /**
  * `--check-natives` loads all machine code and leaves, with 0 if that worked. The window alone doesn't show that a library is
@@ -246,24 +250,44 @@ private fun MainWindow(app: PocketApp, s: ActiveSession?, shown: Boolean, toFron
         size = DpSize(place.width.dp, place.height.dp),
     )
     var before by remember { mutableStateOf(state.placement) }
-    val isFullScreen = state.placement == WindowPlacement.Fullscreen
+    var placeBefore by remember { mutableStateOf(state.position) }
+    var isFullScreen by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var wholeScreen by remember { mutableStateOf<WholeScreen?>(null) } // Only on Windows
     fun toggleFullScreen() {
-        if (isFullScreen) state.placement = before else {
+        val whole = wholeScreen
+        if (isFullScreen) {
+            isFullScreen = false
+            if (whole != null) whole.leave() else {
+                state.placement = WindowPlacement.Floating
+                scope.launch {
+                    delay(250)
+                    if (isFullScreen) return@launch
+                    // Straight from full screen to maximized, nothing would happen
+                    if (before == WindowPlacement.Maximized) state.placement = before
+                    // Java thinks the window is still in the corner, and would show it there the next time
+                    else state.position = placeBefore
+                }
+            }
+        } else {
             before = state.placement
-            state.placement = WindowPlacement.Fullscreen
+            placeBefore = state.position
+            isFullScreen = true
+            if (whole != null) whole.enter() else state.placement = WindowPlacement.Fullscreen
             if (app.settings.flow.value.appShortcuts) s?.notice("The controls are behind the top edge. Ctrl Alt Shift F leaves full screen.")
         }
     }
-    LaunchedEffect(s) { if (s == null && isFullScreen) state.placement = before }
-    LaunchedEffect(state) {
-        snapshotFlow { Triple(state.placement, state.position, state.size) }.drop(1).debounce(600).collect { (p, at, size) ->
-            if (p == WindowPlacement.Floating && at.isSpecified) app.windows.update { it.copy(x = at.x.value, y = at.y.value, width = size.width.value, height = size.height.value, maximized = false) }
-            else if (p == WindowPlacement.Maximized) app.windows.update { it.copy(maximized = true) }
-        }
+    LaunchedEffect(s) { if (s == null && isFullScreen) toggleFullScreen() }
+    /** Hides the window as an ordinary one. Hidden in full screen, it would come back without the keyboard, or in the wrong size. */
+    fun leaveFor(what: () -> Unit) {
+        if (!isFullScreen) return what()
+        toggleFullScreen()
+        scope.launch { delay(if (onWindows) 50 else 600); what() } // A Linux desktop takes a moment
     }
-
+    // On Linux the desktop has a say too
+    if (!onWindows) LaunchedEffect(state) { snapshotFlow { state.placement }.collect { isFullScreen = it == WindowPlacement.Fullscreen } }
     Window(
-        onCloseRequest = close, state = state, visible = shown, title = if (s != null) "${s.device.title} - Pocket KVM" else "Pocket KVM", icon = appIcon,
+        onCloseRequest = { leaveFor(close) }, state = state, visible = shown, title = if (s != null) "${s.device.title} - Pocket KVM" else "Pocket KVM", icon = appIcon,
         onPreviewKeyEvent = { e ->
             val awt = e.awtEventOrNull
             when {
@@ -277,14 +301,34 @@ private fun MainWindow(app: PocketApp, s: ActiveSession?, shown: Boolean, toFron
             window.minimumSize = java.awt.Dimension(720, 460)
             window.background = java.awt.Color(0x10, 0x13, 0x16) // Seen for a moment while the window opens or changes size
             Desktop.darkTitleBar(window)
+            if (onWindows) wholeScreen = WholeScreen(window)
         }
-        LaunchedEffect(shown) { if (shown) front() }
+        LaunchedEffect(shown) {
+            if (!shown) return@LaunchedEffect
+            front()
+            // The small window goes away at the same moment, which can take the keyboard along, mostly on Linux
+            repeat(3) {
+                delay(250)
+                val owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner
+                if (window.isVisible && (!window.isFocused || owner == null || owner === window)) front()
+            }
+        }
         LaunchedEffect(Unit) { toFront.drop(1).collect { front() } }
+        LaunchedEffect(Unit) {
+            snapshotFlow { Triple(state.placement, state.position, state.size) }.drop(1).debounce(600).collect { (p, _, size) ->
+                if (isFullScreen || !window.isShowing) return@collect
+                // Where the window really is: the state can still say the corner of the screen after full screen
+                if (p == WindowPlacement.Floating) app.windows.update { it.copy(x = window.x.toFloat(), y = window.y.toFloat(), width = size.width.value, height = size.height.value, maximized = false) }
+                else if (p == WindowPlacement.Maximized) app.windows.update { it.copy(maximized = true) }
+            }
+        }
 
         var focused by remember { mutableStateOf(window.isFocused) }
+        // A hidden window isn't composed, so losing the keyboard and getting it back can look like nothing happened
+        var focusCount by remember { mutableIntStateOf(0) }
         DisposableEffect(window) {
             val l = object : WindowFocusListener {
-                override fun windowGainedFocus(e: WindowEvent) { focused = true }
+                override fun windowGainedFocus(e: WindowEvent) { focused = true; focusCount++ }
                 override fun windowLostFocus(e: WindowEvent) { focused = false; app.captureKeys(false, false); app.releaseMouse() }
             }
             window.addWindowFocusListener(l)
@@ -295,7 +339,7 @@ private fun MainWindow(app: PocketApp, s: ActiveSession?, shown: Boolean, toFron
         val grabbed by app.grabbed.collectAsState()
         val settings by app.settings.flow.collectAsState()
         val capture = focused && shown && online && !TextFocus.keysStayHere
-        LaunchedEffect(capture, isFullScreen, settings) { app.captureKeys(capture, isFullScreen) }
+        LaunchedEffect(capture, isFullScreen, settings, focusCount) { app.captureKeys(capture, isFullScreen) }
         LaunchedEffect(relative, online, capture) { if (!relative || !online || !capture) app.releaseMouse() }
         // The spot it is held at would no longer be on the picture
         LaunchedEffect(Unit) { snapshotFlow { Triple(state.placement, state.position, state.size) }.drop(1).collect { app.releaseMouse() } }
@@ -303,7 +347,7 @@ private fun MainWindow(app: PocketApp, s: ActiveSession?, shown: Boolean, toFron
             java.awt.EventQueue.invokeLater {
                 when (a) {
                     AppAction.FULL_SCREEN -> toggleFullScreen()
-                    AppAction.MINI -> mini()
+                    AppAction.MINI -> leaveFor(mini)
                     AppAction.RELEASE_MOUSE -> app.releaseMouse()
                     else -> {}
                 }
@@ -329,7 +373,7 @@ private fun MainWindow(app: PocketApp, s: ActiveSession?, shown: Boolean, toFron
 
         val files = remember { SystemFilePicker { window } }
         CompositionLocalProvider(LocalFiles provides files) {
-            PocketTheme { Surface(Modifier.fillMaxSize()) { Pages(app, s, isFullScreen, grabbed, ::toggleFullScreen, mini, ::fitWindow) { app.grabMouse(it) } } }
+            PocketTheme(settings.interfaceSize) { Surface(Modifier.fillMaxSize()) { Pages(app, s, isFullScreen, grabbed, ::toggleFullScreen, { leaveFor(mini) }, ::fitWindow) { app.grabMouse(it) } } }
         }
     }
 }
@@ -337,7 +381,12 @@ private fun MainWindow(app: PocketApp, s: ActiveSession?, shown: Boolean, toFron
 private fun FrameWindowScope.front() {
     if (window.extendedState and java.awt.Frame.ICONIFIED != 0) window.extendedState = window.extendedState and java.awt.Frame.ICONIFIED.inv()
     window.toFront()
-    window.requestFocus()
+    // The part that Compose draws on listens to keys. With the window itself focused they would go nowhere.
+    (drawnOn(window) ?: window).requestFocus()
+}
+
+private fun drawnOn(c: java.awt.Container): java.awt.Component? = c.components.firstNotNullOfOrNull {
+    if (it is java.awt.Canvas && it.isFocusable) it else if (it is java.awt.Container) drawnOn(it) else null
 }
 
 /** False when the screen the window was on is gone. */
@@ -402,15 +451,16 @@ private fun MiniWindow(app: PocketApp, s: ActiveSession, back: () -> Unit, close
             if (kotlin.math.abs(h - z.height.value) > 1.5f) state.size = DpSize(z.width.value.coerceIn(200f, 1600f).dp, h.dp)
         }
     }
-    LaunchedEffect(Unit) {
-        snapshotFlow { state.position to state.size }.drop(1).debounce(600).collect { (at, z) ->
-            if (at.isSpecified) app.windows.update { it.copy(miniX = at.x.value, miniY = at.y.value, miniWidth = z.width.value) }
-        }
-    }
     Window(onCloseRequest = close, state = state, title = "${s.device.title} - Pocket KVM", icon = appIcon, undecorated = true, alwaysOnTop = true, resizable = true) {
+        LaunchedEffect(Unit) {
+            // Where the window really is: while it opens, the state can still say the corner of the screen
+            snapshotFlow { state.position to state.size }.drop(1).debounce(600).collect {
+                if (window.isShowing) app.windows.update { it.copy(miniX = window.x.toFloat(), miniY = window.y.toFloat(), miniWidth = window.width.toFloat()) }
+            }
+        }
         // Its own zoom, so the big window keeps the one it had
         val view = remember { MutableStateFlow(dev.pocketkvm.session.ViewState()) }
-        PocketTheme { MiniScreen(s, view, back, close, drag = { WindowDraggableArea { it() } }) { s.screen.View(it) } }
+        PocketTheme(app.settings.flow.collectAsState().value.interfaceSize) { MiniScreen(s, view, back, close, drag = { WindowDraggableArea { it() } }) { s.screen.View(it) } }
     }
 }
 
@@ -421,11 +471,12 @@ private fun MuteNotice(app: PocketApp, s: ActiveSession?, muted: Boolean) {
     var on by remember { mutableStateOf(false) }
     LaunchedEffect(count) { if (count > 0) { on = true; delay(1400); on = false } }
     if (!on || s == null) return
+    val scale = app.settings.flow.value.interfaceSize / 100f
     Window(
         onCloseRequest = {}, undecorated = true, alwaysOnTop = true, resizable = false, focusable = false, title = "Pocket KVM",
-        state = rememberWindowState(position = WindowPosition(Alignment.BottomCenter), size = DpSize(230.dp, 52.dp)),
+        state = rememberWindowState(position = WindowPosition(Alignment.BottomCenter), size = DpSize(230.dp * scale, 52.dp * scale)),
     ) {
-        PocketTheme {
+        PocketTheme(app.settings.flow.value.interfaceSize) {
             Surface(Modifier.fillMaxSize(), color = Ink.panel) { Box(contentAlignment = Alignment.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(if (muted) Icons.Filled.MicOff else Icons.Filled.Mic, null, Modifier.size(22.dp), tint = if (muted) Ink.warn else Ink.on)

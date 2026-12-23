@@ -26,7 +26,7 @@ They talk only to your PiKVM. No account, no cloud, no ads, no analytics.
 - **Power**: ATX buttons and lights, Wake-on-LAN, GPIO.
 - **Virtual drive**: upload, download, mount from the network, CD or USB stick.
 - **PiKVM Switch**: ports, EDIDs, colours.
-- **Also**: shortcuts, macros that work in the web interface too, terminal, live log, health warnings.
+- **Also**: bigger or smaller buttons and text, shortcuts, macros that work in the web interface too, terminal, live log, health warnings.
 
 | Only on Android | Only on a PC |
 |---|---|

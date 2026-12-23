@@ -13,6 +13,7 @@ import dev.pocketkvm.system.Desktop
 import dev.pocketkvm.system.Hotkey
 import dev.pocketkvm.system.KeyboardHook
 import dev.pocketkvm.system.User32More
+import dev.pocketkvm.system.WholeScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -64,6 +65,35 @@ class WindowsTest {
             hook.stop()
             EventQueue.invokeAndWait { frame.dispose() }
         }
+    }
+
+    @Test fun `full screen covers the screen, and gives the same window back every time`() {
+        lateinit var f: Frame
+        fun <T> onUi(what: () -> T): T { var r: Result<T>? = null; EventQueue.invokeAndWait { r = runCatching(what) }; return r!!.getOrThrow() }
+        onUi { f = Frame("Full screen test").apply { setBounds(80, 70, 500, 300); isVisible = true } }
+        try {
+            Thread.sleep(600)
+            val whole = WholeScreen(f)
+            for (maximized in listOf(false, true)) {
+                onUi { f.extendedState = if (maximized) Frame.MAXIMIZED_BOTH else Frame.NORMAL }
+                Thread.sleep(600)
+                val bounds = onUi { f.bounds }
+                val insets = onUi { f.insets }
+                val screen = f.graphicsConfiguration.bounds
+                repeat(3) {
+                    onUi { whole.enter(); whole.enter() }
+                    Thread.sleep(400)
+                    assertEquals("maximized $maximized, round $it", screen, onUi { f.bounds })
+                    assertEquals(java.awt.Insets(0, 0, 0, 0), onUi { f.insets })
+                    if (it == 1) { onUi { f.isVisible = false }; Thread.sleep(200); onUi { f.isVisible = true }; Thread.sleep(300) } // To the tray and back
+                    onUi { whole.leave(); whole.leave() }
+                    Thread.sleep(400)
+                    assertEquals("maximized $maximized, round $it", bounds, onUi { f.bounds })
+                    assertEquals(insets, onUi { f.insets })
+                    assertEquals(maximized, onUi { f.extendedState } == Frame.MAXIMIZED_BOTH)
+                }
+            }
+        } finally { onUi { f.dispose() } }
     }
 
     @Test fun `the hotkey works, and is given back`() {

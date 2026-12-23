@@ -80,6 +80,11 @@ Uploads continue in the background.
 
 **Record**, do something, **Stop**, **Play**. Exported files work in PiKVM's web interface and the other way round.
 
+## Size of buttons and text
+
+**App settings › Size of buttons and text**, from 70% to 150%. It changes only this app, on top of what Android is set to. Smaller
+buttons leave more room for the picture on a tablet. The touchpad feels the same at any size.
+
 ## Fingerprint lock
 
 **App settings › Fingerprint lock**. The app then asks for your fingerprint or the device's PIN when it opens, and again
@@ -93,6 +98,7 @@ view is blank. The floating window counts as being in the app.
 | "No direct route to PiKVM for WebRTC" | Video mode **Direct H.264**. Something between you and PiKVM blocks UDP |
 | Black picture, the computer is on | **Video › Restart video**, or wake the computer with a key |
 | Picture lags | Lower the bitrate or resolution under **Video** |
+| 30 fps at 1080p, whatever the limit says | PiKVM's encoder stops there. A V4 can do 60 after a change on PiKVM itself: [docs.pikvm.org/video](https://docs.pikvm.org/video/). A V3 can't |
 | Pointer doesn't move in BIOS or a game | Mouse **Relative** under **Keyboard and mouse** |
 | Keys repeat or stick on a bad network | **Bad connection mode** under **Keyboard and mouse** |
 | Microphone or camera greyed out | Not enabled on PiKVM, see the links above |

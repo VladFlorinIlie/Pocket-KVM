@@ -68,6 +68,9 @@ val KvmJson: Json = Json {
     @SerialName("h264_gop") val gop: Range = Range(0, 60),
     @SerialName("available_resolutions") val resolutions: List<String> = emptyList(),
 )
+/** PiKVM's video encoder doesn't go over 30 frames a second for big pictures, whatever limit is set, unless it is boosted. */
+fun encoderHoldsBack(limit: Int?, width: Int, height: Int, fps: Int) = (limit ?: 0).let { it == 0 || it > 30 } && width * height > 1280 * 720 && fps in 20..31
+
 @Serializable data class StreamParams(
     @SerialName("desired_fps") val fps: Int? = null, val quality: Int? = null, val resolution: String? = null,
     @SerialName("h264_bitrate") val bitrate: Int? = null, @SerialName("h264_gop") val gop: Int? = null,

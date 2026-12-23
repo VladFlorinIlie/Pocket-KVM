@@ -42,6 +42,7 @@ class AppHooks(
 @Composable
 fun AppSettings(s: Settings, hooks: AppHooks, configure: ((Settings) -> Settings) -> Unit) {
     Group("Window") {
+        PickRow("Size of buttons and text", listOf(80, 90, 100, 110, 125, 150, 175, 200).map { it to "$it%" }, s.interfaceSize) { v -> configure { it.copy(interfaceSize = v) } }
         ChoiceRow("Closing the window while connected", listOf(OnClose.TRAY to "Stays in the tray", OnClose.QUIT to "Quits"), s.onClose) { v -> configure { it.copy(onClose = v) } }
         Note("In the tray, sound, microphone and camera keep working. The menu on its icon mutes, shows and disconnects.")
         SwitchRow("Keep the screen on while connected", s.keepScreenOn) { on -> configure { it.copy(keepScreenOn = on) } }

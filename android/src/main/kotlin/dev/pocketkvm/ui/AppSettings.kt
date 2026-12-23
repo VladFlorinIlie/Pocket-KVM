@@ -87,6 +87,9 @@ fun AppSettings(s: Settings, lock: LockAccess, configure: ((Settings) -> Setting
             Note("Counts from when you leave the app. The recent apps view shows it blank, and screenshots are blocked. The microphone and camera, if on, keep running behind the lock.")
         }
     }
+    Group("Display") {
+        PickRow("Size of buttons and text", listOf(70, 80, 90, 100, 110, 125, 150).map { it to "$it%" }, s.interfaceSize) { v -> configure { it.copy(interfaceSize = v) } }
+    }
     Group("While connected") {
         SwitchRow("Keep the screen on", s.keepScreenOn) { on -> configure { it.copy(keepScreenOn = on) } }
         SwitchRow("Small floating window", s.pictureInPicture, detail = "Shows the picture on top when you leave the app") { on -> configure { it.copy(pictureInPicture = on) } }

@@ -2,6 +2,7 @@ package dev.pocketkvm
 
 import android.annotation.SuppressLint
 import android.app.PictureInPictureParams
+import android.content.Context
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -66,6 +67,24 @@ class MainActivity : ComponentActivity() {
     private var inPip by mutableStateOf(false)
     private val systemLock by lazy { SystemLock(this) }
 
+    private var shownSize = 100
+    private var systemDpi = 0
+
+    /** Changing the density here, and not in the theme, reaches dialogs and menus too. */
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        shownSize = (base.applicationContext as? PocketApp ?: return).settings.flow.value.interfaceSize
+        systemDpi = base.resources.configuration.densityDpi
+        // A font scale of 0 means "leave it"; old versions of Android would otherwise reset it
+        if (shownSize != 100) applyOverrideConfiguration(Configuration().apply { fontScale = 0f; densityDpi = systemDpi * shownSize / 100 })
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // The other screen of a foldable, or a monitor: the size has to be worked out again
+        if (shownSize != 100 && baseContext.resources.configuration.densityDpi != systemDpi) recreate()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The app is always dark, whatever the system theme
@@ -85,6 +104,7 @@ class MainActivity : ComponentActivity() {
         val current = s
 
         SessionWindow(current)
+        LaunchedEffect(settings.interfaceSize) { if (settings.interfaceSize != shownSize) recreate() }
         LaunchedEffect(settings.lock) {
             // Keeps the remote screen out of screenshots and the recent apps view
             if (settings.lock) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -190,8 +210,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        // Rotating or resizing doesn't count as leaving
-        if (!isChangingConfigurations) app.lock.hidden()
+        // Rotating, resizing or another button size doesn't count as leaving
+        if (isChangingConfigurations) return
+        app.lock.hidden()
         app.setVisible(false)
     }
 

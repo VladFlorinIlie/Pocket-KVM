@@ -171,6 +171,8 @@ fun KvmScreen(
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink.ground)) {
         val wide = maxWidth > maxHeight
         val roomy = maxWidth >= 840.dp && maxHeight >= 560.dp
+        // With big buttons on a small screen the picture still needs a place
+        val panelWidth = minOf(if (roomy) 400.dp else 340.dp, maxWidth * .55f)
         val screen: @Composable (Modifier, TouchMode) -> Unit = { m, mode ->
             Box(m) {
                 ScreenArea(kvm, view, video, mode, hooks.grabMouse, Modifier.fillMaxSize().systemGestureExclusion(), interactive = !ocr)
@@ -207,7 +209,7 @@ fun KvmScreen(
                         Typing.NONE -> {}
                     }
                 }
-                AnimatedVisibility(p != null) { body(Modifier.width(if (roomy) 400.dp else 340.dp).fillMaxHeight()) }
+                AnimatedVisibility(p != null) { body(Modifier.width(panelWidth).fillMaxHeight()) }
                 Rail(kvm, controls, media, panel, typing, state, labels = roomy, open = { open(if (panel == it) null else it) }, type = { typing = if (typing == Typing.NONE) (if (roomy || style != LandscapeKeyboard.BELOW) Typing.PC else Typing.PHONE) else Typing.NONE }, leave = ::leave)
             }
         } else {

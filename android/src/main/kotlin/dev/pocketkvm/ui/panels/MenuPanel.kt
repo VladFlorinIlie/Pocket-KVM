@@ -131,7 +131,7 @@ private fun MenuPanel(kvm: Kvm, open: (Panel) -> Unit, leave: () -> Unit) {
     }, if (muted || s.hid?.online == false) Ink.warn else Ink.soft) { open(Panel.INPUT) }
     if (s.terminalPath != null) Item(Icons.Filled.Terminal, "Terminal", "Command line on PiKVM itself") { open(Panel.TERMINAL) }
     Item(Icons.AutoMirrored.Filled.Article, "Log", "What PiKVM's services report") { open(Panel.LOG) }
-    Item(Icons.Filled.Settings, "App settings", if (set.lock) "Locked with your fingerprint" else "Fingerprint lock, background, floating window") { open(Panel.APP) }
+    Item(Icons.Filled.Settings, "App settings", if (set.lock) "Locked with your fingerprint" else "Fingerprint lock, size, floating window") { open(Panel.APP) }
     val h = s.info.health
     val sick = h?.throttling?.let { it.raised("undervoltage") || it.raised("freq_capped") } == true || s.info.fan?.failed == true
     Item(Icons.Filled.Info, "About this PiKVM", if (sick) "Needs attention" else listOfNotNull(h?.temp?.get("cpu")?.let { "%.0f °C".format(it) }, h?.cpu?.percent?.let { "CPU %.0f%%".format(it) }).joinToString(", ").ifEmpty { "Health and versions" }, if (sick) Ink.warn else Ink.soft) { open(Panel.ABOUT) }

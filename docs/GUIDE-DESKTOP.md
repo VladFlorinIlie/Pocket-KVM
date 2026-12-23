@@ -14,11 +14,14 @@ Click **Add your PiKVM** and enter the address you use in the browser: `pikvm.lo
 The bar at the right has what you need most; **Menu** has everything. The line at the top shows the picture's size, speed and
 the delay to PiKVM.
 
-**Full screen** hides all of it. Move the pointer to the top edge to get the controls back. **Small** shrinks the picture to
+**Full screen** hides all of it. Move the pointer to the top edge to get the controls back. Going to the small window or the tray ends it, so you come back to an ordinary window. **Small** shrinks the picture to
 a window that stays on top of others. Drag it anywhere, and resize it at its edges.
 
 Under **Video › Size** you can zoom in, show the picture at its actual size, or fit the window to the picture. When zoomed in,
 move the pointer to an edge to see more.
+
+If buttons and text are too small or too big, change **App settings › Size of buttons and text**, from 80% to 200%. It changes
+only Pocket KVM, on top of the scaling your system already uses, and the terminal's text too. The picture gets what room is left.
 
 ## Keyboard
 
@@ -117,6 +120,7 @@ there, click **Plug into the remote computer**.
 | "No direct route to PiKVM for WebRTC" | Video mode **Direct H.264**. Something between you and PiKVM blocks UDP |
 | Black picture, the computer is on | **Video › Restart video**, or wake the computer with a key |
 | Picture lags | Lower the bitrate or resolution under **Video** |
+| 30 fps at 1080p, whatever the limit says | PiKVM's encoder stops there. A V4 can do 60 after a change on PiKVM itself: [docs.pikvm.org/video](https://docs.pikvm.org/video/). A V3 can't |
 | Pointer doesn't move in BIOS or a game | Mouse **Relative** under **Keyboard and mouse** |
 | The other computer hears nothing | Is it muted? Then check Windows' microphone privacy setting; the app has a button for it when Windows is in the way |
 | "Can't be used. Another program may have it open" | Close the program that uses the camera |

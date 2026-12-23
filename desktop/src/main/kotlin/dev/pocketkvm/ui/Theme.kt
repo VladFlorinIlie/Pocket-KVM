@@ -11,6 +11,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,15 +61,17 @@ private val type = Typography(
     labelSmall = base.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
 )
 
+/** [size] is in percent and makes everything but the remote picture bigger or smaller. */
 @Composable
-fun PocketTheme(content: @Composable () -> Unit) = MaterialTheme(
+fun PocketTheme(size: Int = 100, content: @Composable () -> Unit) = MaterialTheme(
     colorScheme = scheme, typography = type,
     shapes = Shapes(
         extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(8.dp), medium = RoundedCornerShape(10.dp),
         large = RoundedCornerShape(14.dp), extraLarge = RoundedCornerShape(20.dp),
     ),
     content = {
+        val d = LocalDensity.current
         // A mouse hits smaller things than a finger does, and more of them fit
-        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified, content = content)
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified, LocalDensity provides Density(d.density * size / 100, d.fontScale), content = content)
     },
 )

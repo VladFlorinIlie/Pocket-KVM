@@ -183,8 +183,9 @@ fun ScreenArea(
     val v by view.collectAsStateWithLifecycle()
     val density = LocalDensity.current
     val host = LocalView.current
-    val driver = remember(kvm, host) { PointerDriver(kvm, view, density.density, host) }
-    val engine = remember(driver) { TouchEngine(density.density, driver) }
+    val fingers = fingerDensity(kvm)
+    val driver = remember(kvm, host) { PointerDriver(kvm, view, fingers, host) }
+    val engine = remember(driver) { TouchEngine(fingers, driver) }
     val absolute = state.hid?.mouse?.absolute != false
     engine.mode = if (absolute) mode else TouchMode.TRACKPAD
     engine.zoomed = v.viewport.zoomed
@@ -259,15 +260,19 @@ private fun Overlay(link: Link, live: Boolean, problem: String?, sourceOnline: B
     }
 }
 
+/** The screen's own density. Fingers and their movements stay the same size, however big the buttons are set. */
+@Composable
+private fun fingerDensity(kvm: Kvm): Float = LocalDensity.current.density * 100 / kvm.settings.collectAsStateWithLifecycle().value.interfaceSize
+
 /** The touchpad and mouse buttons shown under the picture when the phone is upright. */
 @Composable
 fun MousePad(kvm: Kvm, view: MutableStateFlow<ViewState>, modifier: Modifier = Modifier) {
     val settings by kvm.settings.collectAsStateWithLifecycle()
-    val density = LocalDensity.current
     val host = LocalView.current
-    val driver = remember(kvm, host) { PointerDriver(kvm, view, density.density, host) }
+    val fingers = fingerDensity(kvm)
+    val driver = remember(kvm, host) { PointerDriver(kvm, view, fingers, host) }
     val pad = remember(driver) {
-        TouchEngine(density.density, object : TouchActions by driver {
+        TouchEngine(fingers, object : TouchActions by driver {
             // Pinching happens on the pad, so aim the zoom at the pointer
             override fun zoom(factor: Float, cx: Float, cy: Float) {
                 val s = view.value
@@ -303,7 +308,7 @@ fun MousePad(kvm: Kvm, view: MutableStateFlow<ViewState>, modifier: Modifier = M
 
 @Composable
 private fun ScrollStrip(kvm: Kvm, speed: Int, modifier: Modifier) {
-    val density = LocalDensity.current.density
+    val density = fingerDensity(kvm)
     val notch by androidx.compose.runtime.rememberUpdatedState(100f * density / speed.coerceAtLeast(1))
     Box(
         modifier.clip(MaterialTheme.shapes.large).background(Ink.panel).semantics { contentDescription = "Scroll" }

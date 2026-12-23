@@ -80,6 +80,8 @@ data class Settings(
     val drivesByDate: Boolean = false,
     /** The hint about the tray has been shown. */
     val trayExplained: Boolean = false,
+    /** Of buttons and text, in percent of what the system asks for. */
+    val interfaceSize: Int = 100,
     /** Ordinary files can be sent as the contents of a virtual USB stick. */
     val packFiles: Boolean = false,
 ) {

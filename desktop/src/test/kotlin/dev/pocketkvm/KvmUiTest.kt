@@ -3,7 +3,9 @@ package dev.pocketkvm
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -41,6 +43,7 @@ import dev.pocketkvm.session.ViewState
 import dev.pocketkvm.system.AppAction
 import dev.pocketkvm.system.Clip
 import dev.pocketkvm.ui.AppHooks
+import dev.pocketkvm.ui.Ask
 import dev.pocketkvm.ui.EditDeviceScreen
 import dev.pocketkvm.ui.FilePicker
 import dev.pocketkvm.ui.Hooks
@@ -49,6 +52,7 @@ import dev.pocketkvm.ui.LocalFiles
 import dev.pocketkvm.ui.MiniScreen
 import dev.pocketkvm.ui.Panel
 import dev.pocketkvm.ui.PocketTheme
+import dev.pocketkvm.ui.Question
 import dev.pocketkvm.ui.TextFocus
 import kotlinx.coroutines.flow.MutableStateFlow
 import mockwebserver3.Dispatcher
@@ -96,7 +100,7 @@ class KvmUiTest {
         val kvm = FakeKvm(ports, server.url("/").toString()).apply(setup)
         rule.setContent {
             CompositionLocalProvider(LocalFiles provides files) {
-                PocketTheme { Box(Modifier.requiredSize(1000.dp, 760.dp)) { KvmScreen(kvm, view, hooks, full, grabbed, startPanel = panel, startKeyboard = keyboard) { Box(it) } } }
+                Box(Modifier.requiredSize(1000.dp, 760.dp)) { PocketTheme(kvm.settings.collectAsState().value.interfaceSize) { KvmScreen(kvm, view, hooks, full, grabbed, startPanel = panel, startKeyboard = keyboard) { Box(it) } } }
             }
         }
         rule.waitForIdle()
@@ -109,6 +113,46 @@ class KvmUiTest {
     private fun FakeKvm.moves() = sent.filterIsInstance<HidEvent.Move>()
     private fun FakeKvm.keys() = sent.filterIsInstance<HidEvent.Key>().joinToString(" ") { it.code + if (it.down) "+" else "-" }
     private fun relative(kvm: FakeKvm) { kvm.state.value = kvm.state.value.run { copy(hid = hid!!.copy(mouse = hid!!.mouse.copy(absolute = false))) } }
+
+    // ---- Size of buttons and text --------------------------------------------------------------------------------
+
+    @Test fun `picking a size changes everything at once, menus included`() {
+        val kvm = open(Panel.APP)
+        fun height(text: String): Float { rule.waitForIdle(); return tag(text).fetchSemanticsNode().size.height.toFloat() }
+        fun pick(from: String, to: String): Float {
+            tag(from).performClick()
+            return height("125%").also { tag(to).performClick() }
+        }
+        val title = height("App settings")
+        val menu = pick("100%", "150%")
+        assertEquals(1.5f, height("App settings") / title, .06f)
+        assertEquals(150, kvm.settings.value.interfaceSize)
+        assertEquals("the menu too", 1.5f, pick("150%", "100%") / menu, .06f)
+        assertEquals(title, height("App settings"), 1f)
+    }
+
+    @Test fun `questions get bigger too`() {
+        var size by mutableStateOf(100)
+        rule.setContent { PocketTheme(size) { Ask(Question("Power off?", "It stops at once.", "Power off") {}) {} } }
+        val before = tag("Power off?").fetchSemanticsNode().size.height
+        size = 200
+        rule.waitForIdle()
+        assertEquals(2f, tag("Power off?").fetchSemanticsNode().size.height / before.toFloat(), .06f)
+    }
+
+    @Test fun `clicks land exactly there with big and small buttons`() {
+        val kvm = open()
+        for (size in listOf(200, 80)) {
+            kvm.configure { it.copy(interfaceSize = size) }
+            rule.waitForIdle()
+            screen.performMouseInput { moveTo(Offset(width * .75f, height * .5f)); click() }
+            rule.waitForIdle()
+            screen.performMouseInput { moveTo(Offset(width * .75f, height * .5f)); press(); release() }
+            rule.waitForIdle()
+            val m = kvm.moves().last()
+            assertTrue("$size: $m", abs(m.x - 16384) < 200 && abs(m.y) < 300)
+        }
+    }
 
     // ---- Mouse ---------------------------------------------------------------------------------------------------
 
@@ -265,6 +309,22 @@ class KvmUiTest {
         assertTrue(kvm.settings.value.camera)
     }
 
+    @Test fun `no camera says so`() {
+        open(Panel.SOUND) { hardware.value = hardware.value.copy(cameras = emptyList()) }
+        tag("None found").performScrollTo().assertExists()
+    }
+
+    @Test fun `says when PiKVM is what limits the frame rate`() {
+        val kvm = open(Panel.VIDEO)
+        val note = rule.onNodeWithText("PiKVM itself sends at most 30 fps", substring = true)
+        kvm.media.value = kvm.media.value.copy(width = 1920, height = 1080, fps = 30)
+        rule.waitForIdle()
+        note.assertExists()
+        kvm.media.value = kvm.media.value.copy(fps = 60)
+        rule.waitForIdle()
+        note.assertDoesNotExist()
+    }
+
     @Test fun `choosing devices`() {
         val kvm = open(Panel.SOUND)
         tag("As in Windows (Headphones (Arctis Nova Pro))").performClick()
@@ -273,7 +333,7 @@ class KvmUiTest {
         tag("As in Windows (Headset Microphone (Arctis Nova Pro))").performClick()
         tag("Microphone (Webcam)").performClick()
         assertEquals("m2", kvm.settings.value.micId)
-        tag("The first one (HD Webcam C920)").performScrollTo().performClick()
+        tag("Automatic (HD Webcam C920)").performScrollTo().performClick()
         tag("OBS Virtual Camera").performClick()
         assertEquals("c2", kvm.settings.value.cameraId)
         rule.waitForIdle()
