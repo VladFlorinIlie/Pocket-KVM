@@ -70,6 +70,9 @@ android {
         unitTests.all {
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            // Robolectric downloads Android itself, from the same place as in settings.gradle.kts
+            it.systemProperty("robolectric.dependency.repo.id", "maven-central-mirror")
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             it.maxHeapSize = "3g"
         }
     }
