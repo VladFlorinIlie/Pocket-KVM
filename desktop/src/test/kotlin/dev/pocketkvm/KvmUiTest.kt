@@ -521,8 +521,28 @@ class KvmUiTest {
         tag("Delete the stick").performScrollTo().performClick()
         rule.onNodeWithText("They are lost then", substring = true).assertExists()
         tag("Delete").performClick()
-        assertEquals("Delete", kvm.calls.last())
-        assertEquals("/api/msd/remove?image=Pocket%20KVM%20exchange.img", requests.last())
+        assertEquals("delete stick", kvm.calls.last())
+    }
+
+    @Test fun `where the stick is kept can be chosen only when PiKVM has a place in memory`() {
+        val kvm = open(Panel.EXCHANGE) { turn(dev.pocketkvm.session.Turn.HERE) }
+        tag("SD card").assertDoesNotExist()
+        kvm.exchange.value = kvm.exchange.value.copy(inMemory = true)
+        rule.waitForIdle()
+        rule.onNodeWithText("gone when PiKVM restarts", substring = true).assertExists()
+        tag("SD card").performScrollTo().performClick()
+        assertEquals("card", kvm.calls.single())
+        kvm.exchange.value = kvm.exchange.value.copy(turn = dev.pocketkvm.session.Turn.THERE)
+        rule.waitForIdle()
+        tag("SD card").performScrollTo().performClick()
+        assertEquals("not while it is over there", 1, kvm.calls.size)
+    }
+
+    @Test fun `a stick lost in a restart is mentioned`() {
+        val kvm = open(Panel.EXCHANGE) { turn(dev.pocketkvm.session.Turn.HERE); exchange.value = exchange.value.copy(image = null, inMemory = true, lost = true) }
+        rule.onNodeWithText("gone from PiKVM's memory", substring = true).assertExists()
+        tag("Give to the remote computer").performClick()
+        assertEquals("give", kvm.calls.single())
     }
 
     @Test fun `with something in the way nothing can be pressed`() {

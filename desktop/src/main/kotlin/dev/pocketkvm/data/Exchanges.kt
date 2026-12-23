@@ -13,6 +13,10 @@ data class ExchangeNote(
     val stamp: String? = null,
     /** When the image changed last, at that time. Null while the other computer has it, or had it since. */
     val changed: Double? = null,
+    /** Keep the stick in PiKVM's memory, where there is a place for that. */
+    val memory: Boolean = true,
+    /** The last stick went there, so it is gone once PiKVM restarts. */
+    val wasInMemory: Boolean = false,
 )
 
 /** Each device has a folder of its own in [base]. */

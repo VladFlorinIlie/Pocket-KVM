@@ -3,6 +3,7 @@ package dev.pocketkvm
 import dev.pocketkvm.core.KvmClient
 import dev.pocketkvm.core.MsdDrive
 import dev.pocketkvm.core.MsdImage
+import dev.pocketkvm.core.MsdPart
 import dev.pocketkvm.core.MsdState
 import dev.pocketkvm.core.MsdStorage
 import dev.pocketkvm.core.parseDeviceUrl
@@ -53,6 +54,7 @@ class ExchangeTest {
         assertEquals(Turn.THERE to true, turn(msd(ours, true)))
         assertEquals("plugged in before the list has it", Turn.THERE to true, turn(msd(ours, true, image = null)))
         assertEquals("given, and unplugged elsewhere", Turn.WAITING to true, turn(msd(), changed = null))
+        assertEquals("the chosen image's own time is out of date", Turn.HERE to true, turn(msd(ours.copy(modTs = 40.0))))
         assertEquals("changed from another computer", Turn.WAITING to true, turn(msd(), changed = 49.0))
         assertEquals("never been there", Turn.HERE to true, turn(msd(image = null), changed = null))
         assertEquals("half an upload is worth nothing", Turn.HERE to true, turn(msd(image = ours.copy(complete = false)), changed = null))
@@ -64,6 +66,35 @@ class ExchangeTest {
         assertEquals("chosen only, that harms nobody", Turn.HERE to true, turn(msd(iso, false)))
         assertEquals("stopped", Turn.HERE to false, turn(msd(online = false)))
         assertEquals("nothing known yet", Turn.HERE to false, turn(null))
+    }
+
+    @Test fun `in memory, on the card, or wherever it still is`() {
+        val inMemory = ours.copy(name = "memory/${Exchange.NAME}")
+        fun m(vararg i: MsdImage, room: Long = 1000, memory: Boolean = true, plugged: MsdImage? = null) = MsdState(
+            true, true, false, MsdDrive(plugged, plugged != null),
+            MsdStorage(i.associateBy { it.name }, listOfNotNull("" to MsdPart(9000, 5000, true), if (memory) "memory" to MsdPart(1000, room, true) else null).toMap()),
+        )
+        val note = ExchangeNote("f", "s", 50.0)
+        assertEquals("no such place", null to "", Exchange.state(m(ours, memory = false), note).inMemory to Exchange.place(m(memory = false), note))
+        assertEquals("the default, once there is one", true to "memory", Exchange.state(m(), note).inMemory to Exchange.place(m(), note))
+        assertEquals("not wanted", false to "", Exchange.state(m(), note.copy(memory = false)).inMemory to Exchange.place(m(), note.copy(memory = false)))
+        assertEquals("still on the card", ours, Exchange.state(m(ours), note).image)
+        assertEquals("both", inMemory, Exchange.state(m(ours, inMemory), note).image)
+        assertEquals("the one that is plugged in counts", ours to Turn.THERE, Exchange.state(m(ours, inMemory, plugged = ours), note).run { image to turn })
+        assertEquals(Turn.THERE, Exchange.state(m(inMemory, plugged = inMemory), note).turn)
+        assertEquals("someone's own image with that name", null, Exchange.state(m(ours.copy(name = "nas/${Exchange.NAME}")), note).image)
+
+        assertEquals(null, Exchange.tooBig(m(), "memory", 1000))
+        assertEquals("the old one makes room", null, Exchange.tooBig(m(inMemory, room = 900), "memory", 1000))
+        assertTrue("the one on the card doesn't", "SD card" in Exchange.tooBig(m(ours, room = 900), "memory", 1000)!!)
+        assertTrue("SD card" !in Exchange.tooBig(m(), "", 6000)!!)
+
+        val given = note.copy(changed = null, wasInMemory = true)
+        assertTrue("gone after a restart", Exchange.state(m(), given).lost)
+        assertEquals("nothing was over there", false, Exchange.state(m(), given.copy(changed = 50.0)).lost)
+        assertEquals("never given", false, Exchange.state(m(), given.copy(stamp = null)).lost)
+        assertEquals("the card forgets nothing", false, Exchange.state(m(), given.copy(wasInMemory = false)).lost)
+        assertEquals("not known while the drive is stopped", false, Exchange.state(m().copy(online = false), given).lost)
     }
 
     // ---- The folder ---------------------------------------------------------------------------------------------

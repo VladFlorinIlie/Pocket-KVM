@@ -96,6 +96,7 @@ class KvmSession(
             }
             _state.value = KvmState()
             reducer.reset()
+            client.forgetDrive()
             delay(minOf(8000L, 500L shl minOf(failures++, 4)))
         }
     }
@@ -158,7 +159,10 @@ class KvmSession(
                 closed.completeExceptionally(response?.let { KvmException.of(it) } ?: t.unwrapped())
             }
         })
-        val reader = launch { for ((type, event) in events) _state.update { reducer.reduce(it, type, event) } }
+        val reader = launch { for ((type, event) in events) {
+            _state.update { reducer.reduce(it, type, event) }
+            if (type == "msd") _state.value.msd?.let { client.noticeDrive(it.drive) }
+        } }
         val pinger = launch {
             // The certificate and login are checked by now, so this is only a server that takes the call and then says nothing
             if (withTimeoutOrNull(OPEN_MS) { opened.await() } == null) {

@@ -106,6 +106,11 @@ class ScreenshotTest {
         settings.value = settings.value.copy(exchange = true)
         exchange.value = exchange.value.copy(turn = t, image = dev.pocketkvm.core.MsdImage(dev.pocketkvm.session.Exchange.NAME, 1 shl 27))
     }
+    @Test fun exchangeMemory() = session("exchange-memory", Panel.EXCHANGE, kvm = exchanging(dev.pocketkvm.session.Turn.HERE).apply { exchange.value = exchange.value.copy(inMemory = true, image = null, lost = true) }, height = 1000)
+    @Test fun driveSwitch() = session("drive-switch", Panel.DRIVE, kvm = FakeKvm().apply {
+        val g = state.value.gpio!!
+        state.value = state.value.copy(gpio = g.copy(state = g.state.copy(outputs = g.state.outputs + (dev.pocketkvm.core.KvmClient.DRIVE_SWITCH to dev.pocketkvm.core.GpioChannel(online = true, state = true)))))
+    })
     @Test fun exchangeHere() = session("exchange-here", Panel.EXCHANGE, kvm = exchanging(dev.pocketkvm.session.Turn.HERE))
     @Test fun exchangeThere() = session("exchange-there", Panel.EXCHANGE, kvm = exchanging(dev.pocketkvm.session.Turn.THERE))
     @Test fun exchangeWaiting() = session("exchange-waiting", Panel.EXCHANGE, kvm = exchanging(dev.pocketkvm.session.Turn.WAITING))

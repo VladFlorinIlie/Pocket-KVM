@@ -85,6 +85,8 @@ class FakeKvm(ports: Int = 0, address: String = "https://pikvm.local") : Kvm {
     override fun addToExchange(files: List<File>) { calls += "add ${files.joinToString { it.name }}" }
     override fun give(replace: Boolean) { calls += if (replace) "give instead" else "give" }
     override fun takeBack() { calls += "take back" }
+    override fun keepInMemory(on: Boolean) { calls += if (on) "memory" else "card" }
+    override fun deleteExchange() { calls += "delete stick" }
     override fun uploadUrl(url: String, partition: String) { calls += "url $url" }
     override fun download(image: String, to: File) { calls += "download $image to ${to.name}" }
     override fun cancelTransfer() { calls += "cancel" }

@@ -17,7 +17,8 @@ be looked at, so Git ignores them. Those in the README are copies in `docs/image
 ## A PiKVM without the hardware
 
 `testing/up.sh` starts PiKVM's own server (`kvmd`), its Janus plugin, the media server and `ttyd`, with fake hardware behind
-them. The virtual drive is PiKVM's own code too, on ordinary folders. Log in at https://localhost:8443 with `admin` / `admin`, from an app or a browser. Stop it with `testing/up.sh down`.
+them. The virtual drive is PiKVM's own code too, on ordinary folders,
+one of which stands for PiKVM's memory. Log in at https://localhost:8443 with `admin` / `admin`, from an app or a browser. Stop it with `testing/up.sh down`.
 
 It needs Debian or Ubuntu, also inside WSL 2, and the packages listed at the top of the script. The first start downloads and
 builds PiKVM's parts at a known version; set `KVMD_REF` and `USTREAMER_REF` to `master` to try the newest.

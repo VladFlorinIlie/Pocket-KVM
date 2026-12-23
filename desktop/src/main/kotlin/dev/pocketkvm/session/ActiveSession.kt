@@ -432,27 +432,41 @@ class ActiveSession(
         transfer(Transfer("Exchange", Exchange.NAME), null) { progress ->
             folder.createDirectories()
             val stamp = stamp()
+            val place = Exchange.place(state.value.msd, note.value)
+            val name = if (place.isEmpty()) Exchange.NAME else "$place/${Exchange.NAME}"
             val upload = when {
                 now.turn != Turn.HERE -> replace
-                else -> now.image?.complete != true || note.value.stamp != stamp
+                else -> now.image?.complete != true || note.value.stamp != stamp || now.image.name != name
             }
             if (upload) {
                 val room = settings.value.exchangeMb.toLong() shl 20
                 val stick = FatImage(folder.toFile().listFiles()?.toList().orEmpty(), room = room, label = "EXCHANGE")
                 if (stick.size > room) throw IOException("the files need ${fileSize(stick.size)}, but the stick has ${fileSize(room)}. App settings can make it bigger")
-                fun old(m: MsdState?) = listOfNotNull(Exchange.state(m, note.value).image)
-                val free = state.value.msd?.storage?.parts?.get("")?.free
-                if (free != null && stick.size > free + old(state.value.msd).sumOf { it.size }) throw IOException("the stick needs ${fileSize(stick.size)}, which is more than PiKVM has free")
+                Exchange.tooBig(state.value.msd, place, stick.size)?.let { throw IOException(it) }
                 if (now.turn == Turn.THERE) client.setDriveConnected(false)
-                clear(::old)
-                uploadStick(stick, Exchange.NAME, "", ::old, progress)
-            } else client.selectImage(Exchange.NAME)
+                // From here on, a missing stick is no surprise
+                remember(note.value.copy(stamp = null))
+                clear(Exchange::sticks)
+                uploadStick(stick, Exchange.NAME, place, Exchange::sticks, progress)
+            } else client.selectImage(now.image!!.name)
             client.setCdrom(false)
             client.setWritable(true)
             // From here on the other computer may change it, whatever happens to this app
-            remember(note.value.copy(stamp = stamp, changed = null))
+            remember(note.value.copy(stamp = stamp, changed = null, wasInMemory = if (upload) place == Exchange.MEMORY else now.image!!.name.startsWith(Exchange.MEMORY)))
             client.plugDriveIn(cdrom = false, state.value.usbCable)
             notice("The remote computer has the files now")
+        }
+    }
+
+    override fun keepInMemory(on: Boolean) {
+        if (Exchange.state(state.value.msd, note.value).turn == Turn.HERE) remember(note.value.copy(memory = on))
+    }
+
+    override fun deleteExchange() {
+        launchReporting("Delete") {
+            clear(Exchange::sticks)
+            // It is gone because someone wanted that
+            remember(note.value.copy(stamp = null, changed = null))
         }
     }
 
@@ -481,7 +495,11 @@ class ActiveSession(
                     // PiKVM needs a second to see that the image was changed
                     delay(maxOf(0, unplugged + 2500 - System.currentTimeMillis()))
                     val changed = state.value.msd?.storage?.images?.get(image.name)?.modTs
-                    remember(note.value.copy(stamp = stamp(), changed = changed))
+                    val sound = ejected && copied.damaged.isEmpty()
+                    // Without a stamp, the next time brings a new stick and not this one again
+                    remember(note.value.copy(stamp = if (sound) stamp() else null, changed = changed))
+                    // Frees PiKVM's memory. Unless something may be missing: then the stick is worth another look
+                    if (image.name != Exchange.NAME && sound) runCatching { clear(Exchange::sticks) }
                 }
                 notice(listOfNotNull(
                     if (copied.files == 1) "1 file is back" else "${copied.files} files are back",

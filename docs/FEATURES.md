@@ -22,6 +22,7 @@ Checked control by control against the web interface of kvmd 4.246.
 | Power: ATX lights and buttons, confirmation | Yes | Yes |
 | Wake-on-LAN, GPIO, laid out as on the server | Yes | Yes |
 | Drive: upload, by URL, remote images, download, remove, CD/flash, read-write, reset, partitions | Yes | Yes, plus dropping a file on the window, ordinary files as a USB stick, or a folder both computers use in turns |
+| Images in PiKVM's memory, if it is [set up for that](GUIDE-DESKTOP.md#keeping-the-exchange-in-pikvms-memory) | Yes | Yes, also the file exchange |
 | Hiding the drive from the computer, if PiKVM is [set up for it](GUIDE-DESKTOP.md#hiding-the-drive) | Yes | Yes |
 | Macros: record, play, loop, upload, download | Yes, same file format, plus a library | Yes, same file format, plus a library |
 | Switch: ports, power, lights, port settings, EDIDs, colours, confirmations | Yes | Yes |

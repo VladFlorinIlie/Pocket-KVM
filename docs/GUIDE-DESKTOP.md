@@ -122,11 +122,38 @@ Changed a file here while the other computer has the stick? Eject it there and c
 
 - The folder is `Pocket KVM exchange` in your user folder, with one folder inside for each PiKVM. What was in it before is kept next to it, in
   `(before)`, until you take files back again.
-- The stick has 128 MB. App settings can make it bigger. The whole stick goes to PiKVM whenever you changed something, so small is faster.
+- The stick has 128 MB. App settings can make it bigger. The whole stick goes to PiKVM whenever you changed something, so small is faster, and
+  wears PiKVM's SD card less.
 - It uses PiKVM's only virtual drive. While an image is plugged in there, the exchange waits. If the stick gets unplugged under
   **Virtual drive**, its files wait on PiKVM until you take them back.
 - Don't format the stick on the other computer. The app reads FAT32 only, the format it comes with.
 - Don't cut PiKVM's power while the other computer has the stick.
+
+### Keeping the exchange in PiKVM's memory
+
+This is optional. PiKVM can keep images in its memory instead of on the SD card. That doesn't wear the card, and the card stays read-only, so a power cut
+can't damage it. In PiKVM's terminal, as root:
+
+```
+rw
+kvmd-helper-otgmsd-remount rw
+mkdir -p /var/lib/kvmd/msd/memory
+kvmd-helper-otgmsd-remount ro
+grep -q msd/memory /etc/fstab || echo 'tmpfs /var/lib/kvmd/msd/memory tmpfs size=150M,mode=1777,nofail,x-systemd.before=kvmd.service,nodev,nosuid,noexec 0 0' >> /etc/fstab
+mountpoint -q /var/lib/kvmd/msd/memory || mount /var/lib/kvmd/msd/memory
+systemctl restart kvmd
+ro
+```
+
+The name has to be `memory`. 150 MB are enough for the exchange's usual stick of 128 MB; only what is in there takes up memory. For more, change `size`
+in `/etc/fstab` and restart PiKVM, but look at `free -m` first. **Everything in there is gone when PiKVM restarts.** To undo it, remove the line from
+`/etc/fstab` and restart PiKVM.
+
+**File exchange** then has a choice, **Keep the stick in: Memory / SD card**, and starts with **Memory**. It can be changed while the files are here, not while
+the other computer has them. After **Take back**, the stick is deleted and the memory is free again. If PiKVM restarts while the other computer has the
+stick, what was changed there is lost. Your folder isn't, and the menu tells you.
+
+Your own images can go there as well, with **Virtual drive › Store on**.
 
 ### Hiding the drive
 
@@ -179,6 +206,8 @@ To have it stopped after each start of PiKVM, add `otg: {devices: {msd: {start: 
 | "Can't be used. Another program may have it open" | Close the program that uses the camera |
 | The mute shortcut does nothing | Another program has it. **App settings** says so; choose a different one |
 | Keys repeat or stick on a bad network | **Bad connection mode** under **Keyboard and mouse** |
+| The other computer shows a CD drive instead of a USB stick | Unplug it under **Virtual drive** and plug it in again. If that doesn't help, turn **USB cable plugged in** off and on under **Keyboard and mouse** |
+| "The virtual drive is offline" | It is turned off in PiKVM's configuration, see [Hiding the drive](#hiding-the-drive) |
 | Keyboard and mouse do nothing | **Reset keyboard and mouse**, then check the USB cable |
 
 Settings are in `%APPDATA%\Pocket KVM`, on Linux in `~/.config/pocket-kvm`. Delete that folder to start from scratch.

@@ -4,8 +4,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -36,6 +38,49 @@ class SocketTest {
                 else MockResponse.Builder().webSocketUpgrade(listener).headersDelay(waitSeconds, TimeUnit.SECONDS).build()
         }
         server.start()
+    }
+
+    @Test fun `USB is reconnected only when the computer has to look again`() = runBlocking {
+        val switched = LinkedBlockingQueue<String>()
+        val sockets = LinkedBlockingQueue<WebSocket>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if ("gpio/switch" in request.target) switched += request.target.substringAfter("state=")
+                return if (request.headers["Upgrade"] == null) MockResponse(body = """{"ok":true,"result":{}}""")
+                else MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) { sockets += webSocket }
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null) }
+                }).build()
+            }
+        }
+        server.start()
+        val client = KvmClient(server.url("/"))
+        val s = KvmSession(client, { Credentials("a", "b") }, scope)
+        s.start()
+        assertTrue(s.awaitOnline(5000))
+        var socket = sockets.poll(5, TimeUnit.SECONDS)!!
+        suspend fun plug(cd: Boolean): Int { switched.clear(); client.plugDriveIn(cd, "usb"); return switched.size }
+        /** Someone changes the drive elsewhere. */
+        fun elsewhere(connected: Boolean, cd: Boolean) {
+            socket.send("""{"event_type":"msd","event":{"online":true,"drive":{"image":null,"connected":$connected,"cdrom":$cd,"rw":false}}}""")
+            runBlocking { withTimeout(5000) { while (s.state.value.msd?.drive?.run { this.connected == connected && cdrom == cd } != true) delay(10) } }
+        }
+        assertEquals("not known yet", 2, plug(false))
+        elsewhere(true, false)
+        assertEquals("a stick again", 0, plug(false))
+        elsewhere(false, true)
+        assertEquals("chosen elsewhere, but never plugged in", 0, plug(false))
+        assertEquals("a CD now", 2, plug(true))
+        elsewhere(true, false)
+        assertEquals("a stick was plugged in from the phone meanwhile", 2, plug(true))
+        elsewhere(true, true)
+        assertEquals(0, plug(true))
+        // PiKVM restarts
+        socket.close(1001, null)
+        socket = sockets.poll(15, TimeUnit.SECONDS)!!
+        assertTrue(s.awaitOnline(5000))
+        assertEquals("after a new connection", 2, plug(true))
+        s.stop()
     }
 
     @Test fun `keys let go at the last moment still arrive`() = runBlocking {

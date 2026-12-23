@@ -79,6 +79,30 @@ reconnects PiKVM's USB cable. Keyboard and mouse are away for two seconds.
 
 Uploads continue in the background.
 
+### Keeping images in PiKVM's memory
+
+This is optional. PiKVM can keep images in its memory instead of on the SD card. That doesn't wear the card, and the card stays read-only, so a power cut
+can't damage it. In PiKVM's terminal, as root:
+
+```
+rw
+kvmd-helper-otgmsd-remount rw
+mkdir -p /var/lib/kvmd/msd/memory
+kvmd-helper-otgmsd-remount ro
+grep -q msd/memory /etc/fstab || echo 'tmpfs /var/lib/kvmd/msd/memory tmpfs size=150M,mode=1777,nofail,x-systemd.before=kvmd.service,nodev,nosuid,noexec 0 0' >> /etc/fstab
+mountpoint -q /var/lib/kvmd/msd/memory || mount /var/lib/kvmd/msd/memory
+systemctl restart kvmd
+ro
+```
+
+The name has to be `memory`. 150 MB are enough for the exchange's usual stick of 128 MB; only what is in there takes up memory. For more, change `size`
+in `/etc/fstab` and restart PiKVM, but look at `free -m` first. **Everything in there is gone when PiKVM restarts.** To undo it, remove the line from
+`/etc/fstab` and restart PiKVM.
+
+**Store on** under **Virtual drive** then offers `memory`. Pick it before uploading. To free the memory, unplug the image and delete it.
+
+`Pocket KVM exchange.img` in the list belongs to the file exchange of the app for Windows and Linux. Leave it alone while the other computer has it.
+
 ### Hiding the drive
 
 An empty CD drive on the computer is normal: PiKVM always shows its drive, with or without an image. The app can stop and start it
@@ -135,4 +159,6 @@ view is blank. The floating window counts as being in the app.
 | Pointer doesn't move in BIOS or a game | Mouse **Relative** under **Keyboard and mouse** |
 | Keys repeat or stick on a bad network | **Bad connection mode** under **Keyboard and mouse** |
 | Microphone or camera greyed out | Not enabled on PiKVM, see the links above |
+| The computer shows a CD drive instead of a USB stick | Unplug it under **Virtual drive** and plug it in again. If that doesn't help, turn **USB cable plugged in** off and on under **Keyboard and mouse** |
+| "The virtual drive is offline" | It is turned off in PiKVM's configuration, see [Hiding the drive](#hiding-the-drive) |
 | Keyboard and mouse do nothing | **Reset keyboard and mouse**, then check the USB cable |

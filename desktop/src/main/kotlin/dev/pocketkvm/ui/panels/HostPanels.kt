@@ -168,14 +168,16 @@ fun DrivePanel(kvm: Kvm) {
     Buttons(Modifier.padding(top = 4.dp)) {
         if (d.connected) Act("Unplug", Modifier.weight(1f), enabled = msd.online && !msd.busy) { kvm.request("Unplug") { setDriveConnected(false) } }
         else Act("Plug into the remote computer", Modifier.weight(1f), tone = Tone.MAIN, enabled = ready && image != null) { kvm.request("Plug in") { plugDriveIn(d.cdrom, state.usbCable) } }
-        if (switch != null) Act("Stop the drive", Modifier.weight(1f), enabled = !msd.busy && !switch.busy && transfer == null) { kvm.request("Stop the drive") { stopDrive(d.connected) } }
     }
-    if (switch != null) Note("Stopping hides the drive from the remote computer. Keyboard and mouse are away for a few seconds.")
+    if (switch != null) {
+        Buttons { Act("Stop the drive", Modifier.weight(1f), enabled = !msd.busy && !switch.busy && transfer == null) { kvm.request("Stop the drive") { stopDrive(d.connected) } } }
+        Note("Stopping hides the drive from the remote computer. Keyboard and mouse are away for a few seconds.")
+    }
     transfer?.let { TransferCard(it, kvm::cancelTransfer) }
     val up = msd.storage.uploading
     if (up != null && transfer == null) Note("Someone else is uploading ${up.name}: ${fileSize(up.written)} of ${fileSize(up.size)}", color = Ink.warn)
     if (msd.storage.downloading != null && transfer == null) Note("Someone is downloading ${msd.storage.downloading!!.name}")
-    val isExchange = image?.inStorage == true && image.name == Exchange.NAME
+    val isExchange = Exchange.isStick(image)
     if (isExchange) Note(if (s.exchange) "This is the stick of the file exchange. Its own menu brings the files back." else "This is the stick of the file exchange, which is turned off in App settings.")
     if (image != null && !image.complete && up == null) Note("This image is incomplete. The upload may have been interrupted.", color = Ink.bad)
 

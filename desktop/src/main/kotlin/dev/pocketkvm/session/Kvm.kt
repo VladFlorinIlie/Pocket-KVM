@@ -92,6 +92,8 @@ interface Kvm {
     /** With [replace] the files here go there even if the other computer's haven't been taken back, which are lost then. Otherwise it gets those again. */
     fun give(replace: Boolean = false)
     fun takeBack()
+    fun keepInMemory(on: Boolean)
+    fun deleteExchange()
 
     fun download(image: String, to: File)
     fun cancelTransfer()

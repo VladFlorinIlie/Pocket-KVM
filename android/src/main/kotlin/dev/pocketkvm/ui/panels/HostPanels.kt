@@ -166,9 +166,11 @@ fun DrivePanel(kvm: Kvm) {
     Buttons(Modifier.padding(top = 4.dp)) {
         if (d.connected) Act("Unplug", Modifier.weight(1f), enabled = msd.online && !msd.busy) { kvm.request("Unplug") { setDriveConnected(false) } }
         else Act("Plug into the computer", Modifier.weight(1f), tone = Tone.MAIN, enabled = ready && image != null) { kvm.request("Plug in") { plugDriveIn(d.cdrom, state.usbCable) } }
-        if (switch != null) Act("Stop the drive", Modifier.weight(1f), enabled = !msd.busy && !switch.busy && transfer == null) { kvm.request("Stop the drive") { stopDrive(d.connected) } }
     }
-    if (switch != null) Note("Stopping hides the drive from the computer. Keyboard and mouse are away for a few seconds.")
+    if (switch != null) {
+        Buttons { Act("Stop the drive", Modifier.weight(1f), enabled = !msd.busy && !switch.busy && transfer == null) { kvm.request("Stop the drive") { stopDrive(d.connected) } } }
+        Note("Stopping hides the drive from the computer. Keyboard and mouse are away for a few seconds.")
+    }
     transfer?.let { TransferCard(it, kvm::cancelTransfer) }
     val up = msd.storage.uploading
     if (up != null && transfer == null) Note("Someone else is uploading ${up.name}: ${fileSize(up.written)} of ${fileSize(up.size)}", color = Ink.warn)
@@ -194,7 +196,9 @@ fun DrivePanel(kvm: Kvm) {
         if (image?.inStorage == true) Buttons {
             Act("Save to this device", Modifier.weight(1f), Icons.Filled.Download, enabled = ready && transfer == null) { saving = image.name; pickSave.launch(image.name.substringAfterLast('/')) }
             Act("Delete", Modifier.weight(1f), Icons.Filled.Delete, Tone.DANGER, ready && image.removable) {
-                ask = Question("Delete ${image.name}?", "It is removed from PiKVM's storage for good.", "Delete", danger = true) { kvm.request("Delete") { removeImage(image.name) } }
+                ask = Question("Delete ${image.name}?", "It is removed from PiKVM's storage for good." +
+                    // Made by the app for Windows and Linux, whose File exchange this app doesn't have
+                    if (image.name.substringAfterLast('/') == "Pocket KVM exchange.img") " This is the file exchange of the desktop app. Changes that weren't taken back there are lost." else "", "Delete", danger = true) { kvm.request("Delete") { removeImage(image.name) } }
             }
         }
     }

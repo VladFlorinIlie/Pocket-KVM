@@ -211,6 +211,12 @@ class KvmClient(val base: HttpUrl, pin: String? = null, builder: OkHttpClient.Bu
     /** What the computer took the drive for when USB was last connected, true for a CD drive. Null while that isn't known. */
     @Volatile private var seenAsCd: Boolean? = null
 
+    /** PiKVM may have restarted meanwhile, and then the computer has seen its drive anew. */
+    internal fun forgetDrive() { seenAsCd = null }
+
+    /** Somebody may plug in the other kind from another app or the web interface, with or without reconnecting USB. */
+    internal fun noticeDrive(d: MsdDrive) { if (d.connected && seenAsCd != d.cdrom) seenAsCd = null }
+
     /**
      * Plugs the drive in. A computer looks only once, when USB gets connected, whether it is a CD drive or a USB stick. So after a
      * change of that, USB has to be reconnected, which takes the keyboard, mouse, sound and camera away for two seconds.

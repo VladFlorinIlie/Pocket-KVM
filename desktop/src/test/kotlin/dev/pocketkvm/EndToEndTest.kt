@@ -231,7 +231,7 @@ class EndToEndTest {
 
     // ---- File exchange ------------------------------------------------------------------------------------------
 
-    private val exchanged get() = File(run, "msd/${dev.pocketkvm.session.Exchange.NAME}")
+    private val exchanged get() = listOf("msd", "msd/memory").map { File(run, "$it/${dev.pocketkvm.session.Exchange.NAME}") }.let { l -> l.firstOrNull { it.exists() } ?: l[0] }
 
     /** The other computer changes the stick: from now on it holds exactly these files. */
     private fun overThere(ejected: Boolean = true, vararg files: Pair<String, String>) {
@@ -249,8 +249,18 @@ class EndToEndTest {
     private fun texts(d: File) = d.walk().filter { it.isFile }.associate { it.relativeTo(d).invariantSeparatorsPath to it.readText() }
     private fun turn(t: Turn, why: String) = eventually(12, "$why: not $t but ${s.exchange.value}") { s.exchange.value.turn == t && s.transfer.value == null }
 
-    @Test fun `files go there and back, in turns`() {
+    /** Whatever a test before this one left behind. */
+    private fun startExchange() {
         runBlocking { withTimeout(5000) { s.state.first { it.msd?.storage?.images?.isNotEmpty() == true } } }
+        if (s.state.value.msd!!.drive.connected) s.request("Unplug") { setDriveConnected(false) }
+        eventually(5, "still plugged in") { !s.state.value.msd!!.drive.connected }
+        s.deleteExchange()
+        eventually(12, "not deleted") { s.exchange.value.run { image == null && turn == Turn.HERE } && !exchanged.exists() }
+    }
+
+    @Test fun `files go there and back, in turns`() {
+        startExchange()
+        s.keepInMemory(false)
         val folder = File(s.exchange.value.folder)
         val before = File(folder.path + " (before)")
         fun drive() = s.state.value.msd!!.drive
@@ -299,6 +309,12 @@ class EndToEndTest {
         turn(Turn.HERE, "taken back without ejecting")
         assertTrue("$notices", "wasn't ejected" in notices.last())
         assertEquals("half done", File(folder, "a.txt").readText())
+        // Nothing changed here, and still that stick isn't handed out again
+        s.give()
+        turn(Turn.THERE, "given after that")
+        dev.pocketkvm.core.FatStick(exchanged).use { assertTrue("a new one", it.ejected) }
+        s.takeBack()
+        turn(Turn.HERE, "taken back once more")
 
         // Another image in the drive: the exchange keeps its hands off
         s.request("Other") { selectImage("memtest86-usb.img"); setDriveConnected(true) }
@@ -327,6 +343,15 @@ class EndToEndTest {
         dev.pocketkvm.core.FatStick(exchanged).use { it.copyTo(now) }
         assertEquals("half done", File(now, "a.txt").readText())
 
+        // Sent again, but cancelled: no stick, and nobody is told that PiKVM lost one
+        s.give(replace = true)
+        eventually(8, "not started") { (s.transfer.value?.done ?: 0) > 0 || s.exchange.value.turn != Turn.THERE }
+        s.cancelTransfer()
+        eventually(15, "still busy") { s.transfer.value == null && !s.state.value.msd!!.busy }
+        assertFalse(s.exchange.value.lost)
+        assertEquals("half done", File(folder, "a.txt").readText())
+        if (s.exchange.value.turn != Turn.THERE) { s.give(replace = true); turn(Turn.THERE, "given after the cut") }
+
         // Changed here and sent again while it is over there
         File(folder, "a.txt").writeText("second version")
         s.give()
@@ -353,8 +378,65 @@ class EndToEndTest {
         eventually(5, "not deleted") { s.exchange.value.image == null }
     }
 
+    @Test fun `the stick can live in PiKVM's memory`() {
+        startExchange()
+        val card = File(run, "msd/${dev.pocketkvm.session.Exchange.NAME}")
+        val memory = File(run, "msd/memory/${dev.pocketkvm.session.Exchange.NAME}")
+        val folder = File(s.exchange.value.folder).apply { mkdirs() }
+        File(folder, "a.txt").writeText("one")
+        eventually(5, "no place in memory") { s.exchange.value.inMemory == true }
+
+        s.give()
+        turn(Turn.THERE, "given in memory")
+        assertEquals(true to false, memory.exists() to card.exists())
+        overThere(true, "a.txt" to "two")
+        s.takeBack()
+        turn(Turn.HERE, "taken back")
+        assertEquals("two", File(folder, "a.txt").readText())
+        eventually(5, "memory isn't free again") { !memory.exists() && s.exchange.value.image == null }
+        assertFalse(s.exchange.value.lost)
+
+        // Not ejected: something may be missing, so the stick stays
+        s.give(); turn(Turn.THERE, "given again")
+        overThere(false, "a.txt" to "three")
+        s.takeBack(); turn(Turn.HERE, "taken back without ejecting")
+        assertTrue(memory.exists())
+
+        // Moved to the card, and back
+        s.keepInMemory(false)
+        eventually(5, "not chosen") { s.exchange.value.inMemory == false }
+        s.give(); turn(Turn.THERE, "given on the card")
+        assertEquals(false to true, memory.exists() to card.exists())
+        s.keepInMemory(true)
+        assertEquals("not while it is over there", false, s.exchange.value.inMemory)
+        s.takeBack(); turn(Turn.HERE, "back from the card")
+        assertTrue("the card keeps it, to save a write", card.exists())
+        s.keepInMemory(true)
+        eventually(5, "not chosen") { s.exchange.value.inMemory == true }
+        s.give(); turn(Turn.THERE, "moved into memory")
+        assertEquals(true to false, memory.exists() to card.exists())
+
+        // PiKVM restarts: nothing is plugged in any more, and its memory is empty
+        overThere(true, "a.txt" to "never seen again")
+        s.request("Restart") { setDriveConnected(false); selectImage("") }
+        eventually(5, "still plugged in") { !s.state.value.msd!!.drive.connected }
+        memory.delete()
+        eventually(8, "not noticed") { s.exchange.value.lost }
+        assertEquals(Turn.HERE, s.exchange.value.turn)
+        assertEquals("the folder is untouched", "three", File(folder, "a.txt").readText())
+        s.give(); turn(Turn.THERE, "given after the restart")
+        assertFalse(s.exchange.value.lost)
+
+        s.request("Unplug") { setDriveConnected(false); setCdrom(true) }
+        turn(Turn.WAITING, "unplugged")
+        s.deleteExchange()
+        eventually(12, "not deleted") { s.exchange.value.image == null && !memory.exists() }
+        assertFalse("deleted on purpose", s.exchange.value.lost)
+    }
+
     @Test fun `an interrupted exchange loses nothing`() {
-        runBlocking { withTimeout(5000) { s.state.first { it.msd?.storage?.images?.isNotEmpty() == true } } }
+        startExchange()
+        s.keepInMemory(false)
         val folder = File(s.exchange.value.folder).apply { mkdirs() }
         File(folder, "a.txt").writeText("here")
         // Cancelled on the way there

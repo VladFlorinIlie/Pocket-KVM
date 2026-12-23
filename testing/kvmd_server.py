@@ -284,8 +284,10 @@ def make_msd() -> OtgMsd:
         with open(f"{MSD}/{name}", "wb") as file:
             file.truncate(size)
 
-    find_mountpoint = msd_fs._find_closest_mountpoint
-    msd_fs._find_closest_mountpoint = (lambda path: MSD if path.startswith(MSD) else find_mountpoint(path))
+    # Two storages: the card, and the place in memory from the guide. Mounting them for real would need root
+    os.makedirs(f"{MSD}/memory", exist_ok=True)
+    is_mount = os.path.ismount
+    os.path.ismount = (lambda path: path in (MSD, f"{MSD}/memory") or is_mount(path))
 
     set_image_path = Drive.set_image_path
 

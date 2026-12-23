@@ -270,6 +270,17 @@ class KvmUiTest {
         assertEquals("/api/msd/remove?image=debian-13.2.0-amd64-netinst.iso", requests.single())
     }
 
+    @Test fun `the desktop app's exchange isn't deleted by accident`() {
+        open(Panel.DRIVE) {
+            val m = state.value.msd!!
+            val stick = m.storage.images.values.first().copy(name = "memory/Pocket KVM exchange.img", inStorage = true, removable = true)
+            state.value = state.value.copy(msd = m.copy(drive = m.drive.copy(image = stick), storage = m.storage.copy(images = m.storage.images + (stick.name to stick))))
+        }
+        tag("Delete").performScrollTo().performClick()
+        rule.onNodeWithText("weren't taken back", substring = true).assertExists()
+        assertTrue(requests.isEmpty())
+    }
+
     @Test fun `typing text confirms and sends`() {
         val kvm = open(Panel.TEXT)
         rule.onNodeWithText("Text to type").performTextInput("sudo reboot")

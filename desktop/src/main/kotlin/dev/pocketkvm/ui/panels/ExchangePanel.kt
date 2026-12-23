@@ -26,6 +26,7 @@ import dev.pocketkvm.session.Turn
 import dev.pocketkvm.ui.Act
 import dev.pocketkvm.ui.Ask
 import dev.pocketkvm.ui.Buttons
+import dev.pocketkvm.ui.ChoiceRow
 import dev.pocketkvm.ui.Dot
 import dev.pocketkvm.ui.Group
 import dev.pocketkvm.ui.Ink
@@ -70,6 +71,7 @@ fun ExchangePanel(kvm: Kvm, open: (Panel) -> Unit) {
         Note(it, color = Ink.warn)
         Buttons { Act("Open Virtual drive", Modifier.weight(1f)) { open(Panel.DRIVE) } }
     }
+    if (x.lost && transfer == null) Note("The stick is gone from PiKVM's memory, and with it whatever the remote computer changed since you gave it. That happens when PiKVM restarts. The files in your folder are still here.", color = Ink.warn)
     transfer?.let { TransferCard(it, kvm::cancelTransfer) }
     when (x.turn) {
         Turn.HERE -> {
@@ -99,6 +101,10 @@ fun ExchangePanel(kvm: Kvm, open: (Panel) -> Unit) {
             Note("The stick was unplugged with files on it that you haven't taken back.")
         }
     }
+    x.inMemory?.let { memory ->
+        ChoiceRow("Keep the stick in", listOf(true to "Memory", false to "SD card"), memory, free && x.turn == Turn.HERE) { kvm.keepInMemory(it) }
+        Note(if (memory) "Memory doesn't wear the card, but the stick is gone when PiKVM restarts." else "The stick stays there when PiKVM restarts.")
+    }
     Group("Your folder") {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             Text(x.folder, style = MaterialTheme.typography.bodyMedium)
@@ -115,7 +121,7 @@ fun ExchangePanel(kvm: Kvm, open: (Panel) -> Unit) {
             Act("Delete the stick", Modifier.weight(1f), tone = Tone.DANGER, enabled = free) {
                 ask = Question(
                     "Delete the stick from PiKVM?", if (x.turn == Turn.WAITING) "It has files that you haven't taken back. They are lost then." else "The files in your folder stay.", "Delete", danger = true,
-                ) { kvm.request("Delete") { removeImage(dev.pocketkvm.session.Exchange.NAME) } }
+                ) { kvm.deleteExchange() }
             }
         }
     }
