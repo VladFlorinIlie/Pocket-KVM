@@ -1,6 +1,10 @@
 # Checks that the finished program can load its machine code, starts it, waits for its window, and closes it again. Fails if it crashes or never shows one.
 param([Parameter(Mandatory)][string]$Program)
 $ErrorActionPreference = "Stop"
+# Unsigned is fine, but a signature that doesn't fit makes Windows think of a tampered program
+$signature = (Get-AuthenticodeSignature $Program).Status
+if ($signature -notin "NotSigned", "Valid") { throw "The signature of the program is broken: $signature" }
+
 # A missing library would show only with the first picture or sound
 $check = Start-Process -FilePath $Program -ArgumentList "--check-natives" -PassThru
 if (-not $check.WaitForExit(60000)) { Stop-Process -Name "Pocket KVM" -Force; throw "The check of the machine code hangs" }

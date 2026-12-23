@@ -1,3 +1,5 @@
+import java.io.RandomAccessFile
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.compose)
@@ -189,6 +191,34 @@ val arguments = here.folder().map { "@" + it.file("jpackage.txt").asFile.path }
 /** Gradle doesn't know by itself what jpackage reads, and would keep an old program. */
 val programParts = files(listOf("app", "native", "licenses", "jpackage.txt").map { n -> here.folder().map { it.file(n) } })
 
+/**
+ * Takes the signature off a Windows program. Java's launcher comes signed by whoever built that Java. jpackage then puts our icon
+ * into it, and the signature stays although it doesn't fit any more, which makes the program look tampered with.
+ */
+fun removeSignature(exe: File) {
+    exe.setWritable(true) // jpackage makes it read-only
+    RandomAccessFile(exe, "rw").use { f ->
+        fun short(at: Long): Int { f.seek(at); return f.readUnsignedByte() or (f.readUnsignedByte() shl 8) }
+        fun int(at: Long): Long = short(at).toLong() or (short(at + 2).toLong() shl 16)
+        val header = int(0x3C)
+        val optional = header + 24
+        check(int(header) == 0x4550L && short(optional) == 0x20B) { "$exe isn't a 64-bit Windows program" }
+        val entry = optional + 112 + 4 * 8 // The fifth of the data directories says where the signature is
+        if (int(entry + 4) == 0L) return
+        // jpackage moves the signature without saying so there, so look behind the last section instead
+        val sections = optional + short(header + 20)
+        val end = (0 until short(header + 6)).maxOf { int(sections + it * 40 + 20) + int(sections + it * 40 + 16) }
+        if (end < f.length()) {
+            check(short(end + 4) == 0x200 && short(end + 6) == 2) { "Something else than a signature is at the end of $exe" }
+            f.setLength(end)
+        }
+        f.seek(entry)
+        f.write(ByteArray(8))
+        f.seek(optional + 64) // The checksum, which only drivers need
+        f.write(ByteArray(4))
+    }
+}
+
 /** The program as a folder: `gradlew :desktop:program`. */
 val program by tasks.registering(Exec::class) {
     dependsOn("${here.name}Arguments")
@@ -197,6 +227,7 @@ val program by tasks.registering(Exec::class) {
     outputs.dir(out)
     doFirst { out.get().asFile.deleteRecursively() }
     commandLine(jpackage, "--type", "app-image", arguments.get(), "--dest", out.get().asFile.path)
+    if (onWindows) doLast { removeSignature(out.get().file("Pocket KVM/Pocket KVM.exe").asFile) }
 }
 /** The same in one file to unpack anywhere. */
 val portable = if (onWindows) tasks.register<Zip>("portable") { archiveFileName = "PocketKVM-$appVersion-windows-portable.zip" }
@@ -208,18 +239,29 @@ portable.configure {
 }
 /** The installer. On Windows it needs the WiX Toolset 3, which GitHub's machines have; on Linux it is a package for Debian and Ubuntu. */
 val installer by tasks.registering(Exec::class) {
-    dependsOn("${here.name}Arguments")
-    val common = listOf(jpackage, "--type", if (onWindows) "msi" else "deb", arguments.get(), "--dest", here.folder().get().dir("release").asFile.path)
-    commandLine(
-        common + if (onWindows) listOf(
-            "--license-file", rootProject.file("LICENSE").path, "--win-per-user-install", "--win-menu", "--win-shortcut-prompt", "--win-dir-chooser",
-            // Must never change, or Windows would install new versions beside the old one
-            "--win-upgrade-uuid", "6e0f7a52-6b0d-4f0a-9d0c-2f5a3c1b7e44",
-        ) else listOf(
-            "--linux-package-name", "pocketkvm", "--linux-deb-maintainer", "VladFlorinIlie@users.noreply.github.com", "--linux-shortcut", "--linux-app-category", "net",
-            "--linux-menu-group", "Network;RemoteAccess;", "--resource-dir", file("icons/linux").path,
-        ),
-    )
+    val to = listOf("--dest", here.folder().get().dir("release").asFile.path)
+    if (onWindows) {
+        // Made from the finished program, because its signature is taken care of there
+        dependsOn(program)
+        commandLine(
+            listOf(
+                jpackage, "--type", "msi", "--app-image", here.folder().get().dir("program/Pocket KVM").asFile.path,
+                "--name", "Pocket KVM", "--app-version", appVersion, "--vendor", "Vlad Ilie", "--description", "Pocket KVM", "--copyright", "GPL-3.0",
+                "--license-file", rootProject.file("LICENSE").path, "--win-per-user-install", "--win-menu", "--win-shortcut-prompt", "--win-dir-chooser",
+                // Must never change, or Windows would install new versions beside the old one
+                "--win-upgrade-uuid", "6e0f7a52-6b0d-4f0a-9d0c-2f5a3c1b7e44",
+            ) + to,
+        )
+    } else {
+        dependsOn("${here.name}Arguments")
+        commandLine(
+            listOf(
+                jpackage, "--type", "deb", arguments.get(),
+                "--linux-package-name", "pocketkvm", "--linux-deb-maintainer", "VladFlorinIlie@users.noreply.github.com", "--linux-shortcut", "--linux-app-category", "net",
+                "--linux-menu-group", "Network;RemoteAccess;", "--resource-dir", file("icons/linux").path,
+            ) + to,
+        )
+    }
 }
 
 tasks.test {

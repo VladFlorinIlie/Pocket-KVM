@@ -59,12 +59,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.imageio.ImageIO
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeBytes
+import kotlinx.coroutines.NonCancellable
 
 /** One open device. Lives on while its window is closed. */
 class ActiveSession(
@@ -329,16 +331,38 @@ class ActiveSession(
         }
     }
 
-    override fun uploadFiles(stick: FatImage, name: String, partition: String) {
-        if (driveInUse()) return
-        val free = state.value.msd?.storage?.parts?.get(partition)?.free
+    override fun uploadFiles(stick: FatImage, name: String, partition: String, swap: Sticks.Swap?) {
+        if (swap?.plugged != true && driveInUse()) return
+        val old = swap?.old
+        val free = state.value.msd?.storage?.parts?.get(partition)?.free?.let { it + if (swap?.firstDelete == true) old!!.size else 0 }
         if (free != null && stick.size > free) return notice("The USB stick needs ${fileSize(stick.size)}, which is more than PiKVM has free")
-        val image = name.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").trim('.', ' ').take(60).ifEmpty { "Files" } + " " + SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).format(Date()) + ".img"
-        transfer(Transfer("Upload", image, 0, stick.size), "Ready to plug in:") { progress ->
-            client.uploadImage(image, stick.size, partition, stick::open) { progress(it, stick.size) }
-            client.selectImage((if (partition.isEmpty()) "" else "$partition/") + image)
-            client.setCdrom(false)
+        val image = Sticks.nameFor(name)
+        transfer(Transfer("Upload", image, 0, stick.size), if (swap?.plugged == true) "Plugged in:" else "Ready to plug in:") { progress ->
+            // PiKVM changes nothing in its storage while the other computer has the drive
+            if (swap?.plugged == true) client.setDriveConnected(false)
+            var gone = false
+            try {
+                if (swap?.firstDelete == true) { client.removeImage(old!!.name); gone = true }
+                client.uploadImage(image, stick.size, partition, stick::open) { progress(it, stick.size) }
+                client.selectImage((if (partition.isEmpty()) "" else "$partition/") + image)
+                client.setCdrom(false)
+            } catch (e: Throwable) {
+                if (swap?.plugged == true && !gone) withContext(NonCancellable) { plugBackIn(old!!.name) }
+                throw e
+            }
+            val left = if (old == null || gone) null else runCatching { client.removeImage(old.name) }.exceptionOrNull()
+            if (swap?.plugged == true) client.setDriveConnected(true)
+            if (left != null) throw IOException("the new stick is there, but the old one couldn't be deleted (${left.message})")
         }
+    }
+
+    /** After an upload that was cut off, PiKVM can be busy for a moment. */
+    private suspend fun plugBackIn(image: String) {
+        repeat(15) {
+            if (runCatching { client.selectImage(image); client.setDriveConnected(true) }.isSuccess) return
+            delay(400)
+        }
+        notice("The old USB stick is still on PiKVM, but unplugged")
     }
 
     override fun uploadUrl(url: String, partition: String) =

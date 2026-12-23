@@ -80,8 +80,8 @@ interface Kvm {
     fun screenshot()
 
     fun upload(file: File, partition: String)
-    /** Uploads the stick and chooses it as the drive. [name] is what the image gets called, together with the time. */
-    fun uploadFiles(stick: FatImage, name: String, partition: String)
+    /** Uploads the stick and chooses it as the drive, in place of an old one with [swap]. [name] is what the image gets called, together with the time. */
+    fun uploadFiles(stick: FatImage, name: String, partition: String, swap: Sticks.Swap? = null)
     fun uploadUrl(url: String, partition: String)
     fun download(image: String, to: File)
     fun cancelTransfer()

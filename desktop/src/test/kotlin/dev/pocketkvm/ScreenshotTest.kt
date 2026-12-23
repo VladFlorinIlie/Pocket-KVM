@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -125,6 +127,16 @@ class ScreenshotTest {
     @Test fun size200() = session("size-200", Panel.MENU, kvm = talking(), size = 200)
     @Test fun size200Keyboard() = session("size-200-keyboard", keyboard = true, size = 200, width = 1920, height = 1080)
     @Test fun size200Small() = session("size-200-small", Panel.APP, kvm = talking(), size = 200, width = 720, height = 460)
+    @Test fun replaceStick() = shot("replace-stick", 900, 600) {
+        dev.pocketkvm.ui.Ask(remember { mutableStateOf<dev.pocketkvm.ui.Question?>(null) }.also { q ->
+            val kvm = remember { FakeKvm().apply {
+                val m = state.value.msd!!
+                val old = m.storage.images.values.first().copy(name = "holiday photos 2026-12-22 10.00.00.img", removable = true)
+                state.value = state.value.copy(msd = m.copy(drive = m.drive.copy(image = old, connected = true, cdrom = false, rw = true), storage = m.storage.copy(images = mapOf(old.name to old))))
+            } }
+            LaunchedEffect(Unit) { dev.pocketkvm.ui.askToPack(kvm, listOf(File("src/test/resources/desktop.jpg")), "", {}) { q.value = it } }
+        }.value) {}
+    }
     @Test fun mini() = shot("mini", 420, 236, pointer = Offset(200f, 100f)) {
         MiniScreen(talking(), remember { MutableStateFlow(ViewState()) }, {}, {}, { it() }) { m -> Image(desktop, null, m, contentScale = ContentScale.FillBounds) }
     }

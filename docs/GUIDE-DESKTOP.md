@@ -102,7 +102,10 @@ there, click **Plug into the remote computer**.
 
 - Changes over there don't come back to your files. To get something back, let the computer write to the stick, unplug it, and download the image.
 - A single file can have up to 4 GB. The stick has at least 34 MB, even for a small file, and has to fit into PiKVM's storage.
-- Unplug the virtual drive before you upload. PiKVM can't change its storage while the other computer uses it.
+- Every drop makes a new stick. If one is already there, choose **Replace** or **Keep both**. Replacing deletes the old one, so drop everything
+  you want on the new one. If the old one is plugged in, eject it on the other computer first; it then gets the new one by itself. If the upload
+  fails, the old one is plugged in again.
+- Anything else has to be unplugged before you upload. PiKVM can't change its storage while the other computer uses it.
 - Delete the image under **Virtual drive** when you no longer need it.
 
 ## Macros

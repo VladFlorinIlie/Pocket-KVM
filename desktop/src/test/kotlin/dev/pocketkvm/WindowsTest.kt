@@ -74,6 +74,7 @@ class WindowsTest {
         try {
             Thread.sleep(600)
             val whole = WholeScreen(f)
+            val normal = onUi { f.bounds }
             for (maximized in listOf(false, true)) {
                 onUi { f.extendedState = if (maximized) Frame.MAXIMIZED_BOTH else Frame.NORMAL }
                 Thread.sleep(600)
@@ -93,6 +94,9 @@ class WindowsTest {
                     assertEquals(maximized, onUi { f.extendedState } == Frame.MAXIMIZED_BOTH)
                 }
             }
+            onUi { f.extendedState = Frame.NORMAL }
+            Thread.sleep(600)
+            assertEquals("not maximized any more", normal, onUi { f.bounds })
         } finally { onUi { f.dispose() } }
     }
 

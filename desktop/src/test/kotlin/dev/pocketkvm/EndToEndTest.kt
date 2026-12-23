@@ -17,6 +17,7 @@ import dev.pocketkvm.media.Hardware
 import dev.pocketkvm.media.MediaState
 import dev.pocketkvm.media.VideoScreen
 import dev.pocketkvm.session.ActiveSession
+import dev.pocketkvm.session.Sticks
 import dev.pocketkvm.ui.panels.TerminalModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -239,8 +240,23 @@ class EndToEndTest {
         s.uploadFiles(stick, "again", "")
         eventually(5, "nothing said: $notices") { notices.any { "Unplug" in it } }
         assertEquals(null, s.transfer.value)
-        s.request("Unplug") { setDriveConnected(false); selectImage(""); setCdrom(true); removeImage(name) }
-        eventually(5, "not deleted") { name !in s.state.value.msd!!.storage.images }
+
+        // Replaced while it is plugged in
+        fun msd() = s.state.value.msd!!
+        s.uploadFiles(stick, "second", "", Sticks.swap(msd(), stick.size, "")!!.also { assertEquals(name to true, it.old.name to it.plugged) })
+        eventually(20, "not replaced: $notices") { s.transfer.value == null && msd().drive.run { connected && image?.name?.startsWith("second ") == true } && name !in msd().storage.images }
+
+        // Cut off in the middle, the old one comes back
+        val second = msd().drive.image!!.name
+        val big = dev.pocketkvm.core.FatImage(listOf(tmp.newFile("big.bin").apply { java.io.RandomAccessFile(this, "rw").use { it.setLength(900_000_000) } }))
+        s.uploadFiles(big, "big", "", Sticks.swap(msd(), big.size, ""))
+        eventually(10, "not started: $notices") { (s.transfer.value?.done ?: 0) > 0 }
+        s.cancelTransfer()
+        eventually(15, "the old one isn't back: $notices") { s.transfer.value == null && msd().drive.run { connected && image?.name == second } && !msd().busy }
+        assertTrue(second in msd().storage.images)
+
+        s.request("Unplug") { setDriveConnected(false); selectImage(""); setCdrom(true); msd().storage.images.keys.filter { it.startsWith("second ") || it.startsWith("big ") }.forEach { removeImage(it) } }
+        eventually(5, "not deleted") { second !in msd().storage.images }
     }
 
     @Test fun `terminal`() {

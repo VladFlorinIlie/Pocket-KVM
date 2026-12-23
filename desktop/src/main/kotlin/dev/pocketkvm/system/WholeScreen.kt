@@ -11,7 +11,7 @@ import java.awt.Window
  * Java's own way takes the screen over exclusively. Leaving that can fail, and other windows then get the wrong scale.
  */
 class WholeScreen(private val window: Window) {
-    private class Before(val style: Int, val extended: Int, val place: WinUser.WINDOWPLACEMENT)
+    private class Before(val style: Int, val extended: Int, val place: WinUser.WINDOWPLACEMENT, val bounds: WinDef.RECT)
     private var before: Before? = null
 
     fun enter() {
@@ -19,10 +19,11 @@ class WholeScreen(private val window: Window) {
         val u = User32.INSTANCE
         val hwnd = handle() ?: return
         val place = WinUser.WINDOWPLACEMENT()
+        val bounds = WinDef.RECT()
         val screen = WinUser.MONITORINFO()
-        if (!u.GetWindowPlacement(hwnd, place).booleanValue()) return
+        if (!u.GetWindowPlacement(hwnd, place).booleanValue() || !u.GetWindowRect(hwnd, bounds)) return
         if (!u.GetMonitorInfo(u.MonitorFromWindow(hwnd, WinUser.MONITOR_DEFAULTTONEAREST), screen).booleanValue()) return
-        val old = Before(u.GetWindowLong(hwnd, WinUser.GWL_STYLE), u.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE), place)
+        val old = Before(u.GetWindowLong(hwnd, WinUser.GWL_STYLE), u.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE), place, bounds)
         before = old
         u.SetWindowLong(hwnd, WinUser.GWL_STYLE, old.style and FRAME.inv())
         u.SetWindowLong(hwnd, WinUser.GWL_EXSTYLE, old.extended and EDGES.inv())
@@ -39,6 +40,8 @@ class WholeScreen(private val window: Window) {
         u.SetWindowLong(hwnd, WinUser.GWL_EXSTYLE, u.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE) or (old.extended and EDGES))
         u.SetWindowPos(hwnd, null, 0, 0, 0, 0, KEEP_ORDER or WinUser.SWP_NOMOVE or WinUser.SWP_NOSIZE or WinUser.SWP_FRAMECHANGED)
         u.SetWindowPlacement(hwnd, old.place)
+        // To Windows a maximized window has been maximized all along, so it would leave it as big as the screen
+        if (old.place.showCmd == WinUser.SW_SHOWMAXIMIZED) old.bounds.run { u.SetWindowPos(hwnd, null, left, top, right - left, bottom - top, KEEP_ORDER) }
         u.RedrawWindow(hwnd, null, null, WinDef.DWORD((WinUser.RDW_FRAME or WinUser.RDW_INVALIDATE).toLong()))
     }
 

@@ -77,7 +77,9 @@ class FakeKvm(ports: Int = 0, address: String = "https://pikvm.local") : Kvm {
     override fun gpioPulse(channel: String) { calls += "pulse $channel" }
     override fun recognize(left: Int, top: Int, right: Int, bottom: Int, onText: (String) -> Unit) { calls += "ocr $left,$top,$right,$bottom" }
     override fun upload(file: File, partition: String) { calls += "upload ${file.name}" }
-    override fun uploadFiles(stick: dev.pocketkvm.core.FatImage, name: String, partition: String) { calls += "stick $name with ${stick.fileCount} files" }
+    override fun uploadFiles(stick: dev.pocketkvm.core.FatImage, name: String, partition: String, swap: dev.pocketkvm.session.Sticks.Swap?) {
+        calls += "stick $name with ${stick.fileCount} files" + (swap?.let { " for ${it.old.name}" } ?: "")
+    }
     override fun uploadUrl(url: String, partition: String) { calls += "url $url" }
     override fun download(image: String, to: File) { calls += "download $image to ${to.name}" }
     override fun cancelTransfer() { calls += "cancel" }

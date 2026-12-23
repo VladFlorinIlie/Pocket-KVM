@@ -44,6 +44,7 @@ import dev.pocketkvm.core.GpioItem
 import kotlinx.coroutines.launch
 import dev.pocketkvm.core.MsdImage
 import dev.pocketkvm.session.Kvm
+import dev.pocketkvm.session.Sticks
 import dev.pocketkvm.session.Transfer
 import dev.pocketkvm.ui.Act
 import dev.pocketkvm.ui.Ask
@@ -188,7 +189,7 @@ fun DrivePanel(kvm: Kvm) {
         Buttons { Act("Upload from this computer", Modifier.weight(1f), Icons.Filled.Upload, enabled = ready && transfer == null) { files.open("Choose an image") { kvm.upload(it, partition) } } }
         if (s.packFiles) Buttons {
             val scope = rememberCoroutineScope()
-            Act("Files as a USB stick", Modifier.weight(1f), Icons.Filled.Usb, enabled = ready && transfer == null) {
+            Act("Files as a USB stick", Modifier.weight(1f), Icons.Filled.Usb, enabled = msd.online && !msd.busy && transfer == null && (!d.connected || Sticks.swap(msd, 0, "") != null)) {
                 files.openSeveral("Choose the files") { l -> scope.launch { askToPack(kvm, l, partition, {}) { ask = it } } }
             }
         }

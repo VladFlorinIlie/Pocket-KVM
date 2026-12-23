@@ -1,6 +1,11 @@
 package dev.pocketkvm
 
 import dev.onvoid.webrtc.media.video.VideoCaptureCapability
+import dev.pocketkvm.core.MsdDrive
+import dev.pocketkvm.core.MsdImage
+import dev.pocketkvm.core.MsdPart
+import dev.pocketkvm.core.MsdState
+import dev.pocketkvm.core.MsdStorage
 import dev.pocketkvm.data.Device
 import dev.pocketkvm.data.DeviceStore
 import dev.pocketkvm.data.KeyFileSecrets
@@ -9,6 +14,7 @@ import dev.pocketkvm.data.SavedMacro
 import dev.pocketkvm.data.SettingsStore
 import dev.pocketkvm.media.Pace
 import dev.pocketkvm.media.bestMode
+import dev.pocketkvm.session.Sticks
 import dev.pocketkvm.system.HeldPointer
 import dev.pocketkvm.system.SingleInstance
 import dev.pocketkvm.ui.Notches
@@ -38,6 +44,22 @@ class PartsTest {
         val held = HeldPointer({ java.awt.Point(x, y) }, { a, b -> if (movable) { x = a; y = b } }, {})
         fun push(dx: Int, dy: Int) { x = (x + dx).coerceIn(0, 1999); y = (y + dy).coerceIn(0, 999) }
         fun moved() = held.moved().let { it.x to it.y }
+    }
+
+    @Test fun `which USB stick a drop replaces`() {
+        fun image(n: String, removable: Boolean = true) = n to MsdImage(n, 40, removable = removable)
+        val images = mapOf(image("a 2026-12-20 10.00.00.img"), image("b 2026-12-21 10.00.00.img"), image("debian.iso"), image("disk 2026.img"), image("x/c 2026-12-19 10.00.00.img"))
+        fun msd(chosen: String? = null, plugged: Boolean = false, free: Long = 1000) = MsdState(
+            enabled = true, online = true, drive = MsdDrive(chosen?.let(images::get), plugged), storage = MsdStorage(images, mapOf("" to MsdPart(5000, free), "x" to MsdPart(5000, free))),
+        )
+        assertEquals("the newest", "b 2026-12-21 10.00.00.img", Sticks.swap(msd("debian.iso"), 40, "")!!.old.name)
+        assertEquals("the chosen one", "a 2026-12-20 10.00.00.img", Sticks.swap(msd("a 2026-12-20 10.00.00.img", true), 40, "")!!.old.name)
+        assertEquals("something else is plugged in", null, Sticks.swap(msd("debian.iso", true), 40, ""))
+        assertEquals("never the user's own images", null, Sticks.swap(MsdState(storage = MsdStorage(mapOf(image("debian.iso"), image("disk 2026.img")))), 40, ""))
+        assertEquals(false, Sticks.swap(msd(), 1000, "")!!.firstDelete)
+        assertEquals("no room for both", true, Sticks.swap(msd(free = 30), 40, "")!!.firstDelete)
+        assertEquals("deleting it frees nothing there", false, Sticks.swap(msd("x/c 2026-12-19 10.00.00.img", free = 30), 40, "")!!.firstDelete)
+        assertEquals(true, Sticks.nameFor("my: notes?.txt").matches(Regex("my_ notes_ \\d{4}-.*\\.img")))
     }
 
     @Test fun `a held pointer tells how far the mouse went`() {

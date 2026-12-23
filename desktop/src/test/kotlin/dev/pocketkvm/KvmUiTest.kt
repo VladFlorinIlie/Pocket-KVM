@@ -566,6 +566,40 @@ class KvmUiTest {
         assertEquals(listOf("stick ${notes.name} with 1 files"), kvm.calls)
     }
 
+    private fun FakeKvm.oldStick(plugged: Boolean, rw: Boolean = false) {
+        val m = state.value.msd!!
+        val old = m.storage.images.values.first().copy(name = "photos 2026-12-22 10.00.00.img", removable = true)
+        state.value = state.value.copy(msd = m.copy(drive = m.drive.copy(image = old, connected = plugged, cdrom = false, rw = rw), storage = m.storage.copy(images = m.storage.images + (old.name to old))))
+        configure { it.copy(packFiles = true) }
+    }
+    private fun dropFiles() {
+        tag("Files as a USB stick").performScrollTo().performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithText("Replace").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun `an earlier USB stick can be replaced or kept`() {
+        val kvm = open(Panel.DRIVE) { oldStick(plugged = false) }
+        dropFiles()
+        tag("Keep both").performClick()
+        assertEquals("stick ${notes.name} with 1 files", kvm.calls.last())
+        dropFiles()
+        tag("Replace").performClick()
+        assertEquals("stick ${notes.name} with 1 files for photos 2026-12-22 10.00.00.img", kvm.calls.last())
+        dropFiles()
+        tag("Cancel").performClick()
+        assertEquals(2, kvm.calls.size)
+    }
+
+    @Test fun `a plugged in USB stick can only be replaced, with a warning`() {
+        val kvm = open(Panel.DRIVE) { oldStick(plugged = true, rw = true) }
+        dropFiles()
+        tag("Keep both").assertDoesNotExist()
+        rule.onNodeWithText("saved on the old one is lost", substring = true).assertExists()
+        rule.onNodeWithText("eject it", substring = true).assertExists()
+        tag("Replace").performClick()
+        assertEquals("stick ${notes.name} with 1 files for photos 2026-12-22 10.00.00.img", kvm.calls.single())
+    }
+
     @Test fun `a grabbed mouse clicks through the keyboard on the picture`() {
         val kvm = open(keyboard = true, grabbed = true) { relative(this); configure { it.copy(keyboardPlace = KeyboardPlace.SEE_THROUGH) } }
         rule.onRoot().performMouseInput { moveTo(Offset(width * .4f, height * .85f)); press(); release() }
