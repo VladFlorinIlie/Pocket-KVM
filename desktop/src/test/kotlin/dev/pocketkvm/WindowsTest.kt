@@ -75,6 +75,14 @@ class WindowsTest {
             Thread.sleep(600)
             val whole = WholeScreen(f)
             val normal = onUi { f.bounds }
+            /** What Windows itself says, to tell its view from Java's when this fails. */
+            fun windows(): String {
+                val u = com.sun.jna.platform.win32.User32.INSTANCE
+                val hwnd = com.sun.jna.platform.win32.WinDef.HWND(com.sun.jna.Native.getWindowPointer(f))
+                val r = com.sun.jna.platform.win32.WinDef.RECT().also { u.GetWindowRect(hwnd, it) }
+                val p = com.sun.jna.platform.win32.WinUser.WINDOWPLACEMENT().also { u.GetWindowPlacement(hwnd, it) }
+                return "Windows says ${r.left},${r.top} ${r.right - r.left}x${r.bottom - r.top}, showCmd ${p.showCmd}, style ${u.GetWindowLong(hwnd, -16).toUInt().toString(16)}"
+            }
             for (maximized in listOf(false, true)) {
                 onUi { f.extendedState = if (maximized) Frame.MAXIMIZED_BOTH else Frame.NORMAL }
                 Thread.sleep(600)
@@ -84,12 +92,12 @@ class WindowsTest {
                 repeat(3) {
                     onUi { whole.enter(); whole.enter() }
                     Thread.sleep(400)
-                    assertEquals("maximized $maximized, round $it", screen, onUi { f.bounds })
+                    assertEquals("in full screen, maximized $maximized, round $it. ${windows()}", screen, onUi { f.bounds })
                     assertEquals(java.awt.Insets(0, 0, 0, 0), onUi { f.insets })
                     if (it == 1) { onUi { f.isVisible = false }; Thread.sleep(200); onUi { f.isVisible = true }; Thread.sleep(300) } // To the tray and back
                     onUi { whole.leave(); whole.leave() }
                     Thread.sleep(400)
-                    assertEquals("maximized $maximized, round $it", bounds, onUi { f.bounds })
+                    assertEquals("back, maximized $maximized, round $it. ${windows()}", bounds, onUi { f.bounds })
                     assertEquals(insets, onUi { f.insets })
                     assertEquals(maximized, onUi { f.extendedState } == Frame.MAXIMIZED_BOTH)
                 }

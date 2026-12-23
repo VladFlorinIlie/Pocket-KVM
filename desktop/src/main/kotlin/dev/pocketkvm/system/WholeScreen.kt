@@ -9,9 +9,11 @@ import java.awt.Window
 /**
  * Full screen on Windows the way browsers do it: the window loses its frame and covers the screen it is on.
  * Java's own way takes the screen over exclusively. Leaving that can fail, and other windows then get the wrong scale.
+ *
+ * A maximized window is made an ordinary one first and maximized again afterwards. Windows doesn't give it its size back otherwise.
  */
 class WholeScreen(private val window: Window) {
-    private class Before(val style: Int, val extended: Int, val place: WinUser.WINDOWPLACEMENT, val bounds: WinDef.RECT)
+    private class Before(val style: Int, val extended: Int, val place: WinUser.WINDOWPLACEMENT, val maximized: Boolean)
     private var before: Before? = null
 
     fun enter() {
@@ -19,11 +21,13 @@ class WholeScreen(private val window: Window) {
         val u = User32.INSTANCE
         val hwnd = handle() ?: return
         val place = WinUser.WINDOWPLACEMENT()
-        val bounds = WinDef.RECT()
         val screen = WinUser.MONITORINFO()
-        if (!u.GetWindowPlacement(hwnd, place).booleanValue() || !u.GetWindowRect(hwnd, bounds)) return
+        // Asked before the window changes, because it may be maximized on another screen than the one it goes back to
         if (!u.GetMonitorInfo(u.MonitorFromWindow(hwnd, WinUser.MONITOR_DEFAULTTONEAREST), screen).booleanValue()) return
-        val old = Before(u.GetWindowLong(hwnd, WinUser.GWL_STYLE), u.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE), place, bounds)
+        if (!u.GetWindowPlacement(hwnd, place).booleanValue()) return
+        val maximized = place.showCmd == WinUser.SW_SHOWMAXIMIZED
+        if (maximized) u.ShowWindow(hwnd, WinUser.SW_RESTORE)
+        val old = Before(u.GetWindowLong(hwnd, WinUser.GWL_STYLE), u.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE), place, maximized)
         before = old
         u.SetWindowLong(hwnd, WinUser.GWL_STYLE, old.style and FRAME.inv())
         u.SetWindowLong(hwnd, WinUser.GWL_EXSTYLE, old.extended and EDGES.inv())
@@ -39,9 +43,9 @@ class WholeScreen(private val window: Window) {
         u.SetWindowLong(hwnd, WinUser.GWL_STYLE, u.GetWindowLong(hwnd, WinUser.GWL_STYLE) or (old.style and FRAME))
         u.SetWindowLong(hwnd, WinUser.GWL_EXSTYLE, u.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE) or (old.extended and EDGES))
         u.SetWindowPos(hwnd, null, 0, 0, 0, 0, KEEP_ORDER or WinUser.SWP_NOMOVE or WinUser.SWP_NOSIZE or WinUser.SWP_FRAMECHANGED)
+        old.place.showCmd = WinUser.SW_SHOWNORMAL
         u.SetWindowPlacement(hwnd, old.place)
-        // To Windows a maximized window has been maximized all along, so it would leave it as big as the screen
-        if (old.place.showCmd == WinUser.SW_SHOWMAXIMIZED) old.bounds.run { u.SetWindowPos(hwnd, null, left, top, right - left, bottom - top, KEEP_ORDER) }
+        if (old.maximized) u.ShowWindow(hwnd, WinUser.SW_SHOWMAXIMIZED)
         u.RedrawWindow(hwnd, null, null, WinDef.DWORD((WinUser.RDW_FRAME or WinUser.RDW_INVALIDATE).toLong()))
     }
 
