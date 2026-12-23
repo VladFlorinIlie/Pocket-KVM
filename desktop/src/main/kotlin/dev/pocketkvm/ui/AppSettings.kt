@@ -49,6 +49,11 @@ fun AppSettings(s: Settings, hooks: AppHooks, configure: ((Settings) -> Settings
     }
     Group("Virtual drive") {
         SwitchRow("Files as a USB stick", s.packFiles, detail = "Drop ordinary files or folders on the window, and copies of them go to PiKVM as a USB stick") { on -> configure { it.copy(packFiles = on) } }
+        SwitchRow("File exchange", s.exchange, detail = "A folder that this computer and the remote one change in turns. It gets a menu of its own") { on -> configure { it.copy(exchange = on) } }
+        if (s.exchange) {
+            PickRow("Size of its stick", listOf(64, 128, 256, 512, 1024, 2048, 4096).map { it to if (it < 1024) "$it MB" else "${it / 1024} GB" }, s.exchangeMb) { v -> configure { it.copy(exchangeMb = v) } }
+            Note("After a change here, all of it goes to PiKVM again, so a small one is faster.")
+        }
     }
     if (Here.windows) Group("Microphone") {
         PickRow("Mute from any program with", MuteHotkey.entries.map { it to it.title }, s.muteHotkey) { v -> configure { it.copy(muteHotkey = v) } }

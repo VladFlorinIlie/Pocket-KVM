@@ -58,7 +58,17 @@ val KvmJson: Json = Json {
 @Serializable data class MsdState(
     val enabled: Boolean = false, val online: Boolean = false, val busy: Boolean = false,
     val drive: MsdDrive = MsdDrive(), val storage: MsdStorage = MsdStorage(),
-)
+) {
+    /**
+     * kvmd names the images in its storage only by their place in the list. And the chosen one can go on being called
+     * incomplete after its upload is done, while the list already knows better.
+     */
+    fun tidied(): MsdState {
+        val images = storage.images.mapValues { (name, i) -> i.copy(name = name) }
+        val image = drive.image?.let { i -> images[i.name]?.takeIf { i.inStorage }?.let { i.copy(complete = it.complete) } ?: i }
+        return copy(storage = storage.copy(images = images), drive = drive.copy(image = image))
+    }
+}
 
 @Serializable data class Range(val min: Int = 0, val max: Int = 0)
 @Serializable data class StreamFeatures(val quality: Boolean = false, val resolution: Boolean = false, val h264: Boolean = false)
@@ -102,6 +112,11 @@ fun encoderHoldsBack(limit: Int?, width: Int, height: Int, fps: Int) = (limit ?:
 @Serializable data class GpioChannel(val online: Boolean = false, val state: Boolean = false, val busy: Boolean = false)
 @Serializable data class GpioIo(val inputs: Map<String, GpioChannel> = emptyMap(), val outputs: Map<String, GpioChannel> = emptyMap())
 @Serializable data class GpioState(val model: GpioModel = GpioModel(), val state: GpioIo = GpioIo())
+/** The switch in PiKVM's USB cable to the computer, which V3 and V4 have. Null when it isn't there or is off. */
+val KvmState.usbCable: String? get() = KvmClient.USB_CABLE.takeIf { gpio?.state?.outputs?.get(it)?.run { online && state } == true }
+
+/** What shows the virtual drive to the computer or hides it, if PiKVM was set up with that. */
+val KvmState.driveSwitch: GpioChannel? get() = gpio?.state?.outputs?.get(KvmClient.DRIVE_SWITCH)?.takeIf { it.online || it.busy }
 
 @Serializable data class SwitchFirmware(val version: Int = 0, val devbuild: Boolean = false)
 @Serializable data class SwitchUnit(val firmware: SwitchFirmware = SwitchFirmware())
@@ -229,7 +244,7 @@ class StateReducer {
             when (type) {
                 "hid" -> state.copy(hid = decode(merged))
                 "atx" -> state.copy(atx = decode(merged))
-                "msd" -> state.copy(msd = decode(merged))
+                "msd" -> state.copy(msd = decode<MsdState>(merged).tidied())
                 "streamer" -> state.copy(streamer = decode(merged))
                 "ocr" -> state.copy(ocr = decode(merged))
                 "hid_keymaps" -> state.copy(keymaps = decode<KeymapsState>(merged).keymaps)

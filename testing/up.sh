@@ -86,11 +86,13 @@ kvmd:
             __v4_locator__: {type: noop}
             __gpio__: {type: noop}
             demo: {type: noop}
+            otgconf: {type: otgconf, init_delay: 0.5}
         scheme:
             lamp: {driver: demo, pin: 1, mode: output, initial: false, pulse: false}
             door: {driver: demo, pin: 2, mode: output, switch: false, pulse: {delay: 0.1, min_delay: 0.1}}
             led: {driver: demo, pin: 3, mode: input}
             __wol__: {driver: demo, pin: 4, mode: output, switch: false, pulse: {delay: 0.1, min_delay: 0.1}}
+            mass_storage.usb0: {driver: otgconf, pin: mass_storage.usb0, mode: output, pulse: false}
         view:
             header: {title: Rack}
             table:

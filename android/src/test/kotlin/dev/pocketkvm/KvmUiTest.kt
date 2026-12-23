@@ -228,7 +228,32 @@ class KvmUiTest {
         tag("Plug into the computer").performClick()
         tag("USB stick").performClick()
         tag("memtest86-usb.img").performScrollTo().performClick()
-        assertEquals(listOf("/api/msd/set_connected?connected=1", "/api/msd/set_params?cdrom=0", "/api/msd/set_params?image=memtest86-usb.img"), requests.toList())
+        val cable = "/api/gpio/switch?channel=__v3_usb_breaker__"
+        assertEquals(listOf("/api/msd/set_connected?connected=1", "$cable&state=0", "$cable&state=1", "/api/msd/set_params?cdrom=0", "/api/msd/set_params?image=memtest86-usb.img"), requests.toList())
+    }
+
+    private fun FakeKvm.withDriveSwitch(on: Boolean) {
+        val g = state.value.gpio!!
+        val outputs = g.state.outputs + (dev.pocketkvm.core.KvmClient.DRIVE_SWITCH to dev.pocketkvm.core.GpioChannel(online = true, state = on))
+        state.value = state.value.copy(gpio = g.copy(state = g.state.copy(outputs = outputs)), msd = state.value.msd!!.copy(online = on))
+    }
+
+    @Test fun `the drive can be stopped`() {
+        open(Panel.DRIVE) { withDriveSwitch(true) }
+        tag("Stop the drive").performScrollTo().performClick()
+        assertEquals(listOf("/api/gpio/switch?channel=mass_storage.usb0&state=0"), requests.toList())
+    }
+
+    @Test fun `and started again`() {
+        open(Panel.DRIVE) { withDriveSwitch(false) }
+        tag("Start the drive").performScrollTo().performClick()
+        assertEquals(listOf("/api/gpio/switch?channel=mass_storage.usb0&state=1"), requests.toList())
+        rule.onNodeWithText("Images on PiKVM").assertDoesNotExist()
+    }
+
+    @Test fun `without PiKVM's switch the drive can't be stopped`() {
+        open(Panel.DRIVE)
+        tag("Stop the drive").assertDoesNotExist()
     }
 
     @Test fun `image can't be changed while plugged in`() {

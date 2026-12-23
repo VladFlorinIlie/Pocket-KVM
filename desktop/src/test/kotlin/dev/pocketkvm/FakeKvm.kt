@@ -77,9 +77,14 @@ class FakeKvm(ports: Int = 0, address: String = "https://pikvm.local") : Kvm {
     override fun gpioPulse(channel: String) { calls += "pulse $channel" }
     override fun recognize(left: Int, top: Int, right: Int, bottom: Int, onText: (String) -> Unit) { calls += "ocr $left,$top,$right,$bottom" }
     override fun upload(file: File, partition: String) { calls += "upload ${file.name}" }
-    override fun uploadFiles(stick: dev.pocketkvm.core.FatImage, name: String, partition: String, swap: dev.pocketkvm.session.Sticks.Swap?) {
-        calls += "stick $name with ${stick.fileCount} files" + (swap?.let { " for ${it.old.name}" } ?: "")
-    }
+    override fun uploadFiles(stick: dev.pocketkvm.core.FatImage, partition: String) { calls += "stick with ${stick.fileCount} files" }
+    override val exchange = MutableStateFlow(dev.pocketkvm.session.ExchangeState(folder = "C:\\Users\\me\\Pocket KVM exchange\\Workstation"))
+    var contents = dev.pocketkvm.session.FolderContents(3, 12_600_000)
+    override suspend fun exchangeContents() = contents
+    override fun openExchange() { calls += "open folder" }
+    override fun addToExchange(files: List<File>) { calls += "add ${files.joinToString { it.name }}" }
+    override fun give(replace: Boolean) { calls += if (replace) "give instead" else "give" }
+    override fun takeBack() { calls += "take back" }
     override fun uploadUrl(url: String, partition: String) { calls += "url $url" }
     override fun download(image: String, to: File) { calls += "download $image to ${to.name}" }
     override fun cancelTransfer() { calls += "cancel" }

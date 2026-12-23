@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pocketkvm.core.Keys
+import dev.pocketkvm.core.KvmClient
 import dev.pocketkvm.data.LandscapeKeyboard
 import dev.pocketkvm.session.Kvm
 import dev.pocketkvm.ui.Act
@@ -235,7 +236,7 @@ fun InputPanel(kvm: Kvm) {
         if (hid?.connected != null) {
             SwitchRow("Keyboard and mouse plugged in", hid.connected == true, ready) { on -> kvm.request("Keyboard and mouse") { setHidConnected(on) } }
         }
-        GpioSwitchRow(kvm, "__v3_usb_breaker__", "USB cable plugged in", "Turning this off unplugs PiKVM's USB from the computer.")
+        GpioSwitchRow(kvm, KvmClient.USB_CABLE, "USB cable plugged in", "Turning this off unplugs PiKVM's USB from the computer.")
         Buttons {
             Act("Reset keyboard and mouse", Modifier.weight(1f), enabled = hid != null) {
                 ask = Question("Reset keyboard and mouse?", "PiKVM reconnects them to the computer. This takes a moment.", "Reset") { kvm.request("Reset") { resetHid() } }

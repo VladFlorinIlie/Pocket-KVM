@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Cable
+import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.pocketkvm.data.VideoMode
 import dev.pocketkvm.session.Kvm
+import dev.pocketkvm.session.Turn
 import dev.pocketkvm.session.ViewState
 import dev.pocketkvm.system.Desktop
 import dev.pocketkvm.ui.Act
@@ -60,6 +62,7 @@ fun PanelBody(
     Panel.SOUND -> SoundPanel(kvm, selfView)
     Panel.POWER -> PowerPanel(kvm)
     Panel.DRIVE -> DrivePanel(kvm)
+    Panel.EXCHANGE -> ExchangePanel(kvm, open)
     Panel.SWITCH -> SwitchPanel(kvm)
     Panel.GPIO -> GpioPanel(kvm)
     Panel.MACROS -> MacroPanel(kvm)
@@ -108,6 +111,10 @@ private fun MenuPanel(kvm: Kvm, open: (Panel) -> Unit, leave: () -> Unit) {
             d.image != null -> "${d.image!!.name}, not plugged in"
             else -> "Empty"
         }, if (d.connected) Ink.on else Ink.soft) { open(Panel.DRIVE) }
+        if (set.exchange) {
+            val x by kvm.exchange.collectAsState()
+            Item(Icons.Filled.FolderShared, "File exchange", x.summary(), when (x.turn) { Turn.THERE -> Ink.on; Turn.WAITING -> Ink.warn; Turn.HERE -> Ink.soft }) { open(Panel.EXCHANGE) }
+        }
     }
     Item(Icons.Filled.TextFields, "Text", if (s.ocr?.enabled == true) "Type text, copy text from the picture" else "Type text") { open(Panel.TEXT) }
     Item(Icons.Filled.KeyboardCommandKey, "Shortcuts", "Ctrl Alt Del, Alt Tab, SysRq") { open(Panel.SHORTCUTS) }

@@ -28,6 +28,7 @@ built from source or is Java/Kotlin bytecode from Maven Central, Google's reposi
 | [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform), Material icons | Apache-2.0 | The interface |
 | [Skia](https://skia.org) as [Skiko](https://github.com/JetBrains/skiko) | BSD-3-Clause; Apache-2.0 | Drawing |
 | [JediTerm](https://github.com/JetBrains/jediterm) | LGPL-3.0 | The terminal |
+| [Aircompressor](https://github.com/airlift/aircompressor) | Apache-2.0 | Unpacking images on their way from PiKVM |
 | [JNA](https://github.com/java-native-access/jna) | Apache-2.0 or LGPL-2.1 | Calling the system |
 | [SLF4J](https://www.slf4j.org) | MIT | Required by JediTerm |
 | [OpenJDK](https://openjdk.org) | GPL-2.0 with Classpath Exception | The Java that comes with the program |

@@ -6,6 +6,8 @@ import dev.onvoid.webrtc.media.video.VideoBufferConverter
 import dev.onvoid.webrtc.media.video.VideoFrame
 import dev.pocketkvm.core.Link
 import dev.pocketkvm.core.TerminalSocket
+import dev.pocketkvm.core.driveSwitch
+import dev.pocketkvm.core.usbCable
 import dev.pocketkvm.data.Device
 import dev.pocketkvm.data.DeviceStore
 import dev.pocketkvm.data.MacroStore
@@ -18,6 +20,7 @@ import dev.pocketkvm.media.MediaState
 import dev.pocketkvm.media.VideoScreen
 import dev.pocketkvm.session.ActiveSession
 import dev.pocketkvm.session.Sticks
+import dev.pocketkvm.session.Turn
 import dev.pocketkvm.ui.panels.TerminalModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +52,9 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertFalse
 
 /**
  * The app's own connection against PiKVM's real server code, its Janus plugin included, started by testing/run-integration.sh.
@@ -84,7 +90,7 @@ class EndToEndTest {
         val devices = DeviceStore(folder)
         val d = Device(name = "Rig", address = address!!)
         devices.save(d, "admin")
-        s = ActiveSession(devices[d.id]!!, devices, SettingsStore(folder), MacroStore(folder), Hardware(scope), testCamera)
+        s = ActiveSession(devices[d.id]!!, devices, SettingsStore(folder), MacroStore(folder), Hardware(scope), dev.pocketkvm.data.ExchangeStore(folder, folder.resolve("exchange")), testCamera)
         s.screen.watch(true)
         scope.launch { s.messages.collect { notices += it } }
         runBlocking { withTimeout(10_000) { s.link.first { it == Link.Online } } }
@@ -151,7 +157,7 @@ class EndToEndTest {
         return hypot(re, im) * 2 / n / kotlin.math.sqrt(2 * all / n)
     }
     private fun loudness(): Int { val b = ByteBuffer.wrap(File(run, "mic.raw").readBytes().takeLast(4000 * 4).toByteArray()).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer(); return (0 until b.remaining()).maxOfOrNull { abs(b.get(it).toInt()) } ?: 0 }
-    private fun eventually(seconds: Int, what: String, check: () -> Boolean) { repeat(seconds * 5) { if (check()) return; Thread.sleep(200) }; throw AssertionError(what) }
+    private fun eventually(seconds: Int, what: String, check: () -> Boolean) { repeat(seconds * 5) { if (check()) return; Thread.sleep(200) }; throw AssertionError("$what\nNotices: $notices\nDrive: ${s.state.value.msd}") }
 
     @Test fun `microphone reaches the computer, and mute silences it at once`() {
         needsSound()
@@ -223,40 +229,229 @@ class EndToEndTest {
         eventually(5, "not deleted") { up.name !in s.state.value.msd!!.storage.images }
     }
 
+    // ---- File exchange ------------------------------------------------------------------------------------------
+
+    private val exchanged get() = File(run, "msd/${dev.pocketkvm.session.Exchange.NAME}")
+
+    /** The other computer changes the stick: from now on it holds exactly these files. */
+    private fun overThere(ejected: Boolean = true, vararg files: Pair<String, String>) {
+        val d = java.nio.file.Files.createTempDirectory(tmp.root.toPath(), "there").toFile()
+        files.forEach { (n, c) -> File(d, n).apply { parentFile.mkdirs() }.writeText(c) }
+        val i = dev.pocketkvm.core.FatImage(d.listFiles()!!.toList(), room = 128L shl 20)
+        assertEquals("the same stick", exchanged.length(), i.size)
+        java.io.RandomAccessFile(exchanged, "rw").use { o ->
+            i.open().use { a -> val b = ByteArray(1 shl 20); while (true) { val n = a.read(b); if (n < 0) break; o.write(b, 0, n) } }
+            // Windows' sign that it isn't done
+            if (!ejected) { o.seek((1L shl 20) + 32 * 512 + 7); o.write(7) }
+        }
+    }
+
+    private fun texts(d: File) = d.walk().filter { it.isFile }.associate { it.relativeTo(d).invariantSeparatorsPath to it.readText() }
+    private fun turn(t: Turn, why: String) = eventually(12, "$why: not $t but ${s.exchange.value}") { s.exchange.value.turn == t && s.transfer.value == null }
+
+    @Test fun `files go there and back, in turns`() {
+        runBlocking { withTimeout(5000) { s.state.first { it.msd?.storage?.images?.isNotEmpty() == true } } }
+        val folder = File(s.exchange.value.folder)
+        val before = File(folder.path + " (before)")
+        fun drive() = s.state.value.msd!!.drive
+        fun plugged() = drive().run { connected && !cdrom && rw && image?.name == dev.pocketkvm.session.Exchange.NAME }
+        File(folder, "sub").mkdirs()
+        File(folder, "a.txt").writeText("from here")
+        File(folder, "sub/b.txt").writeText("stays")
+
+        s.give()
+        turn(Turn.THERE, "given")
+        eventually(5, "not plugged in") { plugged() }
+        val out = tmp.newFolder("their view")
+        dev.pocketkvm.core.FatStick(exchanged).use { it.copyTo(out) }
+        assertEquals(mapOf("a.txt" to "from here", "sub/b.txt" to "stays"), texts(out))
+        assertEquals("of the size in the settings", 128.0, exchanged.length() / 1048576.0, .1)
+
+        // Changed there, taken back
+        overThere(true, "a.txt" to "changed there", "sub/b.txt" to "stays", "new/c.txt" to "new")
+        File(folder, "written meanwhile.txt").writeText("not lost")
+        s.takeBack()
+        turn(Turn.HERE, "taken back")
+        assertEquals(mapOf("a.txt" to "changed there", "sub/b.txt" to "stays", "new/c.txt" to "new"), texts(folder))
+        assertEquals(mapOf("a.txt" to "from here", "sub/b.txt" to "stays", "written meanwhile.txt" to "not lost"), texts(before))
+        assertTrue("$notices", notices.last() == "3 files are back")
+        assertFalse("the next image isn't writable by accident", drive().connected || drive().rw)
+        assertEquals("nothing left lying around", setOf(folder.name, before.name), folder.parentFile.list()!!.toSet())
+
+        // Given again without a change: nothing is uploaded
+        val time = exchanged.lastModified()
+        s.give()
+        turn(Turn.THERE, "given again")
+        assertEquals(time, exchanged.lastModified())
+
+        // Unplugged in the drive menu, with changes on it that nobody has fetched
+        overThere(true, "a.txt" to "precious")
+        s.request("Unplug") { setDriveConnected(false) }
+        turn(Turn.WAITING, "unplugged elsewhere")
+        s.give()
+        turn(Turn.THERE, "given again, as it is")
+        dev.pocketkvm.core.FatStick(exchanged).use { it.copyTo(tmp.newFolder("still there")) }
+        assertEquals("precious", File(tmp.root, "still there/a.txt").readText())
+
+        // Pulled out instead of ejected
+        overThere(false, "a.txt" to "half done")
+        s.takeBack()
+        turn(Turn.HERE, "taken back without ejecting")
+        assertTrue("$notices", "wasn't ejected" in notices.last())
+        assertEquals("half done", File(folder, "a.txt").readText())
+
+        // Another image in the drive: the exchange keeps its hands off
+        s.request("Other") { selectImage("memtest86-usb.img"); setDriveConnected(true) }
+        eventually(5, "not plugged in") { drive().connected && s.exchange.value.obstacle != null }
+        s.give(); s.takeBack()
+        Thread.sleep(500)
+        assertEquals("memtest86-usb.img" to true, drive().image?.name to drive().connected)
+        assertTrue("$notices", "memtest86" in notices.last())
+        s.request("Other") { setDriveConnected(false) }
+        eventually(5, "not unplugged") { !drive().connected }
+
+        // Deleted in the drive menu
+        s.request("Delete") { removeImage(dev.pocketkvm.session.Exchange.NAME) }
+        eventually(5, "still there") { s.exchange.value.image == null }
+        assertEquals(Turn.HERE, s.exchange.value.turn)
+        s.give()
+        turn(Turn.THERE, "made anew")
+
+        // Replaced on purpose
+        overThere(true, "a.txt" to "unwanted")
+        s.request("Unplug") { setDriveConnected(false) }
+        turn(Turn.WAITING, "unplugged again")
+        s.give(replace = true)
+        turn(Turn.THERE, "replaced")
+        val now = tmp.newFolder("replaced")
+        dev.pocketkvm.core.FatStick(exchanged).use { it.copyTo(now) }
+        assertEquals("half done", File(now, "a.txt").readText())
+
+        // Changed here and sent again while it is over there
+        File(folder, "a.txt").writeText("second version")
+        s.give()
+        Thread.sleep(300)
+        assertEquals("not without being told to", null, s.transfer.value)
+        s.give(replace = true)
+        eventually(5, "not started") { s.transfer.value != null }
+        turn(Turn.THERE, "sent again")
+        eventually(5, "not plugged in") { plugged() }
+        val again = tmp.newFolder("again")
+        dev.pocketkvm.core.FatStick(exchanged).use { it.copyTo(again) }
+        assertEquals(mapOf("a.txt" to "second version"), texts(again))
+
+        // Too much for it
+        s.takeBack()
+        turn(Turn.HERE, "back once more")
+        java.io.RandomAccessFile(File(folder, "big.bin"), "rw").use { it.setLength(200L shl 20) }
+        s.give()
+        eventually(5, "nothing said: $notices") { "App settings" in notices.last() }
+        assertEquals(Turn.HERE, s.exchange.value.turn)
+        assertFalse(drive().connected)
+
+        s.request("Clean up") { removeImage(dev.pocketkvm.session.Exchange.NAME); setCdrom(true) }
+        eventually(5, "not deleted") { s.exchange.value.image == null }
+    }
+
+    @Test fun `an interrupted exchange loses nothing`() {
+        runBlocking { withTimeout(5000) { s.state.first { it.msd?.storage?.images?.isNotEmpty() == true } } }
+        val folder = File(s.exchange.value.folder).apply { mkdirs() }
+        File(folder, "a.txt").writeText("here")
+        // Cancelled on the way there
+        s.give()
+        eventually(5, "not started") { (s.transfer.value?.done ?: 0) > 0 || s.exchange.value.turn == Turn.THERE }
+        s.cancelTransfer()
+        eventually(10, "still busy") { s.transfer.value == null && !s.state.value.msd!!.busy }
+        assertEquals("here", File(folder, "a.txt").readText())
+        if (s.exchange.value.turn != Turn.THERE) { s.give(); turn(Turn.THERE, "given at the second try") }
+
+        // Cancelled on the way back
+        val noise = kotlin.random.Random(1).nextBytes(60_000_000)
+        overThere(true, "a.txt" to "there", "noise.bin" to String(noise, Charsets.ISO_8859_1))
+        s.takeBack()
+        eventually(8, "not started: ${s.transfer.value}") { (s.transfer.value?.done ?: 0) > 0 || s.exchange.value.turn == Turn.HERE }
+        s.cancelTransfer()
+        eventually(10, "still busy") { s.transfer.value == null && !s.state.value.msd!!.busy }
+        if ("Take back cancelled" in notices) {
+            turn(Turn.WAITING, "cancelled")
+            assertEquals(mapOf("a.txt" to "here"), texts(folder))
+            assertEquals("no leftovers", listOf(folder.name), folder.parentFile.list()!!.toList())
+            s.takeBack()
+        }
+        turn(Turn.HERE, "taken back at the second try")
+        assertEquals("there", File(folder, "a.txt").readText())
+        s.request("Clean up") { removeImage(dev.pocketkvm.session.Exchange.NAME); setCdrom(true) }
+        eventually(5, "not deleted") { s.exchange.value.image == null }
+    }
+
+    @Test fun `the virtual drive stops and starts`() {
+        fun now() = s.state.value.run { msd?.online to driveSwitch?.run { state && !busy } }
+        eventually(5, "no switch: ${now()}") { now() == (true to true) }
+        repeat(2) {
+            s.request("Stop") { stopDrive(false) }
+            eventually(10, "not stopped: ${now()} $notices") { s.state.value.run { msd?.online == false && driveSwitch?.run { !state && !busy } == true } }
+            s.request("Start") { startDrive() }
+            eventually(10, "not started: ${now()} $notices") { now() == (true to true) && s.state.value.msd!!.storage.images.isNotEmpty() }
+        }
+    }
+
+    /** What the pretended computer noticed. */
+    private fun events(): List<String> {
+        val body = java.net.URI("$address/api/test/events").toURL().readText()
+        val list = dev.pocketkvm.core.KvmJson.parseToJsonElement(body).jsonObject["result"]!!.jsonObject["events"]!!.jsonArray
+        return list.map { e -> e.jsonArray.joinToString(" ") { it.toString().trim('"') } }
+    }
+
     @Test fun `ordinary files arrive as a USB stick, ready to plug in`() {
         runBlocking { withTimeout(5000) { s.state.first { it.msd != null } } }
+        java.net.URI("$address/api/test/events").toURL().openConnection().let { (it as java.net.HttpURLConnection).requestMethod = "DELETE"; it.responseCode }
         val folder = tmp.newFolder("for the other computer").apply { resolve("notes.txt").writeText("hello"); resolve("data.bin").writeBytes(ByteArray(2_000_000) { (it % 253).toByte() }) }
         val stick = dev.pocketkvm.core.FatImage(listOf(folder))
-        s.uploadFiles(stick, folder.name, "")
-        eventually(20, "no stick: $notices") { s.transfer.value == null && s.state.value.msd!!.drive.run { image?.name?.startsWith("for the other computer ") == true && image?.complete == true && !cdrom } }
-        val name = s.state.value.msd!!.drive.image!!.name
+        val name = Sticks.NAME
+        s.uploadFiles(stick, "")
+        eventually(20, "no stick: $notices") { s.transfer.value == null && s.state.value.msd!!.drive.run { image?.name == name && image?.complete == true && !cdrom } }
+        eventually(5, "not in the list") { s.state.value.msd!!.storage.images[name]?.run { this.name == name && complete } == true }
         val back = File(tmp.root, "stick.img")
         s.download(name, back)
         eventually(15, "not downloaded: $notices") { back.exists() && s.transfer.value == null }
         assertEquals(stick.size, back.length())
         assertEquals(-1L, java.nio.file.Files.mismatch(back.toPath(), File(tmp.root, "want.img").also { w -> stick.open().use { a -> w.outputStream().use { a.copyTo(it) } } }.toPath()))
-        s.request("Plug in") { setDriveConnected(true) }
-        eventually(5, "not plugged in") { s.state.value.msd!!.drive.connected }
-        s.uploadFiles(stick, "again", "")
-        eventually(5, "nothing said: $notices") { notices.any { "Unplug" in it } }
-        assertEquals(null, s.transfer.value)
+        // The computer has seen a CD drive so far, so USB is reconnected once
+        fun usb() = events().filter { it.startsWith("usb ") }
+        eventually(5, "no USB switch") { s.state.value.usbCable != null }
+        s.request("Plug in") { plugDriveIn(false, s.state.value.usbCable) }
+        eventually(8, "not plugged in: $notices") { s.state.value.msd!!.drive.connected && usb() == listOf("usb stick") && s.state.value.usbCable != null }
 
         // Replaced while it is plugged in
         fun msd() = s.state.value.msd!!
-        s.uploadFiles(stick, "second", "", Sticks.swap(msd(), stick.size, "")!!.also { assertEquals(name to true, it.old.name to it.plugged) })
-        eventually(20, "not replaced: $notices") { s.transfer.value == null && msd().drive.run { connected && image?.name?.startsWith("second ") == true } && name !in msd().storage.images }
+        val bigger = dev.pocketkvm.core.FatImage(listOf(tmp.newFile("more.bin").apply { writeBytes(ByteArray(50_000_000)) }))
+        assertEquals(true, Sticks.old(msd())!!.plugged)
+        s.uploadFiles(bigger, "")
+        eventually(20, "not replaced: $notices") { s.transfer.value == null && msd().drive.run { connected && !cdrom && image?.name == name && image?.size == bigger.size } }
+        assertEquals("a stick for a stick needs no reconnecting", listOf("usb stick"), usb())
 
-        // Cut off in the middle, the old one comes back
-        val second = msd().drive.image!!.name
+        // Cut off in the middle, and then once more
         val big = dev.pocketkvm.core.FatImage(listOf(tmp.newFile("big.bin").apply { java.io.RandomAccessFile(this, "rw").use { it.setLength(900_000_000) } }))
-        s.uploadFiles(big, "big", "", Sticks.swap(msd(), big.size, ""))
+        s.uploadFiles(big, "")
         eventually(10, "not started: $notices") { (s.transfer.value?.done ?: 0) > 0 }
         s.cancelTransfer()
-        eventually(15, "the old one isn't back: $notices") { s.transfer.value == null && msd().drive.run { connected && image?.name == second } && !msd().busy }
-        assertTrue(second in msd().storage.images)
+        eventually(15, "still busy: $notices") { s.transfer.value == null && !msd().busy && !msd().drive.connected }
+        s.uploadFiles(stick, "")
+        eventually(20, "not after a cut: $notices") { s.transfer.value == null && msd().drive.image?.run { this.name == name && complete && size == stick.size } == true && name in msd().storage.images }
 
-        s.request("Unplug") { setDriveConnected(false); selectImage(""); setCdrom(true); msd().storage.images.keys.filter { it.startsWith("second ") || it.startsWith("big ") }.forEach { removeImage(it) } }
-        eventually(5, "not deleted") { second !in msd().storage.images }
+        // Something else is plugged in
+        val iso = tmp.newFile("other.iso").apply { writeBytes(ByteArray(1_000_000)) }
+        s.upload(iso, "")
+        eventually(10, "no image: $notices") { s.transfer.value == null && msd().storage.images["other.iso"]?.complete == true && msd().drive.image?.name == "other.iso" }
+        s.request("Plug in") { setDriveConnected(true) }
+        eventually(5, "not plugged in: $notices") { msd().drive.connected }
+        notices.clear()
+        s.uploadFiles(stick, "")
+        eventually(5, "nothing said: $notices") { notices.any { "Unplug" in it } }
+        assertEquals(null, s.transfer.value)
+
+        s.request("Unplug") { setDriveConnected(false); selectImage(""); setCdrom(true); removeImage(name); removeImage("other.iso") }
+        eventually(5, "not deleted") { name !in msd().storage.images }
     }
 
     @Test fun `terminal`() {

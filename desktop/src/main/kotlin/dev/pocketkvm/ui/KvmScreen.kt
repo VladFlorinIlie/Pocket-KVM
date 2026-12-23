@@ -100,12 +100,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.withContext
 import dev.pocketkvm.core.FatImage
+import dev.pocketkvm.session.Exchange
 import dev.pocketkvm.session.Sticks
+import dev.pocketkvm.session.Turn
 import dev.pocketkvm.system.AppAction
 import dev.pocketkvm.system.Clip
 
 enum class Panel(val title: String) {
-    MENU("Menu"), SHORTCUTS("Shortcuts"), TEXT("Text"), SOUND("Sound, microphone, camera"), POWER("Power"), DRIVE("Virtual drive"),
+    MENU("Menu"), SHORTCUTS("Shortcuts"), TEXT("Text"), SOUND("Sound, microphone, camera"), POWER("Power"), DRIVE("Virtual drive"), EXCHANGE("File exchange"),
     SWITCH("Switch"), GPIO("GPIO"), MACROS("Macros"), VIDEO("Video"), INPUT("Keyboard and mouse"), APP("App settings"), ABOUT("About this PiKVM"),
     LOG("Log"), TERMINAL("Terminal");
 
@@ -185,8 +187,14 @@ fun KvmScreen(
         val files = dropped.ifEmpty { return@LaunchedEffect }
         val one = files.singleOrNull()?.takeIf { it.isFile }
         when {
+            panel == Panel.EXCHANGE -> {
+                val same = Exchange.taken(java.nio.file.Path.of(kvm.exchange.value.folder), files)
+                if (same.isEmpty() || kvm.exchange.value.turn != Turn.HERE) kvm.addToExchange(files)
+                else ask = Question("Replace ${same.singleOrNull() ?: "${same.size} items"}?", "Your exchange folder has ${if (same.size == 1) "it" else "them"} already.", "Replace") { kvm.addToExchange(files) }
+            }
+            kvm.state.value.msd?.online == false -> { kvm.notice("The virtual drive is stopped"); open(Panel.DRIVE) }
             // A stick made earlier may be replaced while it is plugged in
-            kvm.state.value.msd?.drive?.connected == true && !(kvm.settings.value.packFiles && !(one != null && looksLikeImage(one.name)) && Sticks.swap(kvm.state.value.msd, 0, "") != null) -> { kvm.notice("Unplug the virtual drive first, then drop it again"); open(Panel.DRIVE) }
+            kvm.state.value.msd?.drive?.connected == true && !(kvm.settings.value.packFiles && !(one != null && looksLikeImage(one.name)) && Sticks.old(kvm.state.value.msd)?.plugged == true) -> { kvm.notice("Unplug the virtual drive first, then drop it again"); open(Panel.DRIVE) }
             one != null && looksLikeImage(one.name) -> ask = Question("Upload ${one.name}?", "${size(one.length())} go to PiKVM's virtual drive storage.", "Upload", enter = true) { kvm.upload(one, ""); open(Panel.DRIVE) }
             kvm.settings.value.packFiles -> askToPack(kvm, files, "", { open(Panel.DRIVE) }) { ask = it }
             one != null -> ask = Question(
@@ -253,21 +261,20 @@ fun KvmScreen(
 internal suspend fun askToPack(kvm: Kvm, files: List<File>, partition: String, done: () -> Unit, ask: (Question) -> Unit) {
     val stick = withContext(Dispatchers.IO) { runCatching { FatImage(files) } }.getOrElse { return kvm.notice(it.message ?: "These files can't be copied") }
     val what = files.singleOrNull()?.name ?: "${files.size} items"
-    val swap = Sticks.swap(kvm.state.value.msd, stick.size, partition)
-    fun go(s: Sticks.Swap?) { kvm.uploadFiles(stick, files.first().name, partition, s); done() }
+    val old = Sticks.old(kvm.state.value.msd)
+    val go = { kvm.uploadFiles(stick, partition); done() }
     val title = "Put $what on a virtual USB stick?"
     val count = if (stick.fileCount == 1) "1 file" else "${stick.fileCount} files"
     val text = "$count, ${size(stick.contentBytes)}. Copies go to PiKVM as an image of ${size(stick.size)}."
-    if (swap == null) return ask(Question(title, "$text The other computer sees them once you plug it in.", "Upload", enter = true) { go(null) })
-    val written = kvm.state.value.msd?.drive?.run { rw && !cdrom && image?.name == swap.old.name } == true
+    if (old == null) return ask(Question(title, "$text The other computer sees them once you plug it in.", "Upload", enter = true, action = go))
+    val written = old.plugged && kvm.state.value.msd?.drive?.run { rw && !cdrom } == true
     val about = listOfNotNull(
         text,
-        "\"${swap.old.name}\" is already there. " + (if (swap.firstDelete) "There isn't room for both. " else "") + "Replacing deletes it, and the new one has only what you dropped now.",
-        "The old one is plugged in, so eject it on the other computer first. The new one is plugged in when the upload is done.".takeIf { swap.plugged },
+        "This replaces the stick from before. The new one has only what you dropped now.",
+        "The old one is plugged in, so eject it on the other computer first. The new one is plugged in when the upload is done.".takeIf { old.plugged },
         "What the other computer saved on the old one is lost.".takeIf { written },
     ).joinToString("\n\n")
-    // PiKVM takes nothing new while the old one stays plugged in
-    ask(Question(title, about, "Replace", other = if (swap.plugged || swap.firstDelete) null else "Keep both" to { go(null) }) { go(swap) })
+    ask(Question(title, about, "Replace", action = go))
 }
 
 private val imageEndings = setOf("iso", "img", "bin", "raw", "ima", "dd", "dsk", "efi")

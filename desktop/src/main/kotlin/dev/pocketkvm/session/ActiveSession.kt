@@ -2,9 +2,11 @@ package dev.pocketkvm.session
 
 import dev.pocketkvm.core.Credentials
 import dev.pocketkvm.core.FatImage
+import dev.pocketkvm.core.FatStick
 import dev.pocketkvm.core.HidEvent
 import dev.pocketkvm.core.HidInput
 import dev.pocketkvm.core.KvmClient
+import dev.pocketkvm.core.KvmException
 import dev.pocketkvm.core.KvmSession
 import dev.pocketkvm.core.KvmState
 import dev.pocketkvm.core.Link
@@ -13,11 +15,16 @@ import dev.pocketkvm.core.MacroFormatException
 import dev.pocketkvm.core.MacroHost
 import dev.pocketkvm.core.MacroRecorder
 import dev.pocketkvm.core.MacroStep
+import dev.pocketkvm.core.MsdImage
+import dev.pocketkvm.core.MsdState
 import dev.pocketkvm.core.parseDeviceUrl
 import dev.pocketkvm.core.play
 import dev.pocketkvm.core.unwrapped
+import dev.pocketkvm.core.usbCable
 import dev.pocketkvm.data.Device
 import dev.pocketkvm.data.DeviceStore
+import dev.pocketkvm.data.ExchangeNote
+import dev.pocketkvm.data.ExchangeStore
 import dev.pocketkvm.data.MacroStore
 import dev.pocketkvm.data.SavedMacro
 import dev.pocketkvm.data.Settings
@@ -35,6 +42,7 @@ import dev.pocketkvm.media.WebRtcPlayer
 import dev.pocketkvm.system.Clip
 import dev.pocketkvm.system.Desktop
 import dev.pocketkvm.ui.size as fileSize
+import io.airlift.compress.zstd.ZstdInputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,14 +68,23 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
+import java.nio.file.Path
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.imageio.ImageIO
+import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteRecursively
 import kotlin.io.path.writeBytes
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 
+@OptIn(ExperimentalPathApi::class)
 /** One open device. Lives on while its window is closed. */
 class ActiveSession(
     override val device: Device,
@@ -75,6 +92,7 @@ class ActiveSession(
     private val settingsStore: SettingsStore,
     private val macroStore: MacroStore,
     private val plugged: Hardware,
+    private val exchanges: ExchangeStore,
     cameras: CameraSource = RealCamera,
     /** The video of the session this one takes over from. */
     after: Job? = null,
@@ -291,7 +309,7 @@ class ActiveSession(
 
     private var transferJob: Job? = null
 
-    private fun transfer(first: Transfer, done: String, block: suspend ((Long, Long) -> Unit) -> Unit) {
+    private fun transfer(first: Transfer, done: String?, block: suspend ((Long, Long) -> Unit) -> Unit) {
         if (_transfer.value != null) return notice("Another transfer is still running")
         _transfer.value = first
         transferJob = scope.launch {
@@ -304,7 +322,7 @@ class ActiveSession(
                         _transfer.update { it?.copy(done = n, total = if (total > 0) total else it.total) }
                     }
                 }
-                notice("$done ${first.name}")
+                if (done != null) notice("$done ${first.name}")
             } catch (e: CancellationException) {
                 notice("${first.title} cancelled")
                 throw e
@@ -331,38 +349,149 @@ class ActiveSession(
         }
     }
 
-    override fun uploadFiles(stick: FatImage, name: String, partition: String, swap: Sticks.Swap?) {
-        if (swap?.plugged != true && driveInUse()) return
-        val old = swap?.old
-        val free = state.value.msd?.storage?.parts?.get(partition)?.free?.let { it + if (swap?.firstDelete == true) old!!.size else 0 }
-        if (free != null && stick.size > free) return notice("The USB stick needs ${fileSize(stick.size)}, which is more than PiKVM has free")
-        val image = Sticks.nameFor(name)
-        transfer(Transfer("Upload", image, 0, stick.size), if (swap?.plugged == true) "Plugged in:" else "Ready to plug in:") { progress ->
+    override fun uploadFiles(stick: FatImage, partition: String) {
+        val msd = state.value.msd
+        val old = Sticks.old(msd)
+        if (old?.plugged != true && driveInUse()) return
+        val freed = old?.images.orEmpty().filter { it.name.substringBeforeLast('/', "") == partition }.sumOf { it.size }
+        val free = msd?.storage?.parts?.get(partition)?.free
+        if (free != null && stick.size > free + freed) return notice("The USB stick needs ${fileSize(stick.size)}, which is more than PiKVM has free")
+        transfer(Transfer("Upload", Sticks.NAME, 0, stick.size), if (old?.plugged == true) "Plugged in:" else "Ready to plug in:") { progress ->
             // PiKVM changes nothing in its storage while the other computer has the drive
-            if (swap?.plugged == true) client.setDriveConnected(false)
-            var gone = false
-            try {
-                if (swap?.firstDelete == true) { client.removeImage(old!!.name); gone = true }
-                client.uploadImage(image, stick.size, partition, stick::open) { progress(it, stick.size) }
-                client.selectImage((if (partition.isEmpty()) "" else "$partition/") + image)
-                client.setCdrom(false)
-            } catch (e: Throwable) {
-                if (swap?.plugged == true && !gone) withContext(NonCancellable) { plugBackIn(old!!.name) }
-                throw e
-            }
-            val left = if (old == null || gone) null else runCatching { client.removeImage(old.name) }.exceptionOrNull()
-            if (swap?.plugged == true) client.setDriveConnected(true)
-            if (left != null) throw IOException("the new stick is there, but the old one couldn't be deleted (${left.message})")
+            if (old?.plugged == true) client.setDriveConnected(false)
+            if (old != null) clear { Sticks.old(it)?.images.orEmpty() }
+            uploadStick(stick, Sticks.NAME, partition, { Sticks.old(it)?.images.orEmpty() }, progress)
+            client.setCdrom(false) // The upload has already chosen it
+            if (old?.plugged == true) client.plugDriveIn(cdrom = false, state.value.usbCable)
         }
     }
 
-    /** After an upload that was cut off, PiKVM can be busy for a moment. */
-    private suspend fun plugBackIn(image: String) {
-        repeat(15) {
-            if (runCatching { client.selectImage(image); client.setDriveConnected(true) }.isSuccess) return
-            delay(400)
+    /**
+     * Deletes the images that [which] finds and returns once their names are free. PiKVM takes a second to notice what changed in its
+     * storage. Until then it can't delete a new image, still lists one that is gone, and refuses another with that name.
+     */
+    private suspend fun clear(which: (MsdState?) -> List<MsdImage>) {
+        val deleted = mutableSetOf<String>()
+        var refused: KvmException? = null
+        withTimeoutOrNull(10_000) {
+            while (true) {
+                val there = which(state.value.msd).ifEmpty { break }
+                for (i in there) if (i.name !in deleted) try {
+                    client.removeImage(i.name)
+                    deleted += i.name
+                } catch (e: KvmException) {
+                    refused = e
+                }
+                delay(200)
+            }
+        } ?: refused?.let { throw it }
+    }
+
+    private suspend fun uploadStick(stick: FatImage, name: String, partition: String, old: (MsdState?) -> List<MsdImage>, progress: (Long, Long) -> Unit) {
+        suspend fun upload() = client.uploadImage(name, stick.size, partition, stick::open) { progress(it, stick.size) }
+        try {
+            upload()
+        } catch (e: KvmException) {
+            // An upload cancelled in its first second stays there in part, and is listed only later
+            if ("exist" !in e.message.orEmpty() || withTimeoutOrNull(3000) { state.first { old(it.msd).isNotEmpty() } } == null) throw e
+            clear(old)
+            upload()
         }
-        notice("The old USB stick is still on PiKVM, but unplugged")
+    }
+
+    // ---- File exchange --------------------------------------------------------------------------------
+
+    private val note = MutableStateFlow(exchanges.of(device))
+    override val exchange: StateFlow<ExchangeState> = combine(state.map { it.msd }.distinctUntilChanged(), note, Exchange::state)
+        .stateIn(scope, SharingStarted.Eagerly, Exchange.state(null, note.value))
+    private val folder: Path get() = Path.of(note.value.folder)
+
+    private fun remember(n: ExchangeNote) { note.value = n; exchanges.save(device.id, n) }
+    private fun stamp() = "${settings.value.exchangeMb} ${Exchange.stamp(folder)}"
+
+    override suspend fun exchangeContents(): FolderContents = withContext(Dispatchers.IO) { Exchange.contents(folder) }
+
+    override fun openExchange() {
+        launchReporting("Folder") { withContext(Dispatchers.IO) { folder.createDirectories(); remember(note.value); Desktop.openFolder(folder) } }
+    }
+
+    override fun addToExchange(files: List<File>) {
+        if (Exchange.state(state.value.msd, note.value).turn != Turn.HERE) return notice("Take the files back first, then add more")
+        launchReporting("Add") {
+            withContext(Dispatchers.IO) { folder.createDirectories(); remember(note.value); files.forEach { Exchange.copy(it.toPath(), folder) } }
+            notice(if (files.size == 1) "${files[0].name} added" else "${files.size} items added")
+        }
+    }
+
+    /** How it stands this very moment. Null, with a notice, when nothing can be done now. */
+    private fun exchangeNow(): ExchangeState? = Exchange.state(state.value.msd, note.value).takeIf { x -> x.obstacle?.let(::notice) == null }
+
+    override fun give(replace: Boolean) {
+        val now = exchangeNow() ?: return
+        if (now.turn == Turn.THERE && !replace) return
+        transfer(Transfer("Exchange", Exchange.NAME), null) { progress ->
+            folder.createDirectories()
+            val stamp = stamp()
+            val upload = when {
+                now.turn != Turn.HERE -> replace
+                else -> now.image?.complete != true || note.value.stamp != stamp
+            }
+            if (upload) {
+                val room = settings.value.exchangeMb.toLong() shl 20
+                val stick = FatImage(folder.toFile().listFiles()?.toList().orEmpty(), room = room, label = "EXCHANGE")
+                if (stick.size > room) throw IOException("the files need ${fileSize(stick.size)}, but the stick has ${fileSize(room)}. App settings can make it bigger")
+                fun old(m: MsdState?) = listOfNotNull(Exchange.state(m, note.value).image)
+                val free = state.value.msd?.storage?.parts?.get("")?.free
+                if (free != null && stick.size > free + old(state.value.msd).sumOf { it.size }) throw IOException("the stick needs ${fileSize(stick.size)}, which is more than PiKVM has free")
+                if (now.turn == Turn.THERE) client.setDriveConnected(false)
+                clear(::old)
+                uploadStick(stick, Exchange.NAME, "", ::old, progress)
+            } else client.selectImage(Exchange.NAME)
+            client.setCdrom(false)
+            client.setWritable(true)
+            // From here on the other computer may change it, whatever happens to this app
+            remember(note.value.copy(stamp = stamp, changed = null))
+            client.plugDriveIn(cdrom = false, state.value.usbCable)
+            notice("The remote computer has the files now")
+        }
+    }
+
+    override fun takeBack() {
+        val now = exchangeNow() ?: return
+        val image = now.image ?: return notice("There is no exchange stick on PiKVM")
+        transfer(Transfer("Take back", Exchange.NAME, 0, image.size), null) { progress ->
+            if (now.turn == Turn.THERE) client.setDriveConnected(false)
+            val unplugged = System.currentTimeMillis()
+            // A new image can be read only once PiKVM lists it
+            withTimeoutOrNull(10_000) { state.first { image.name in it.msd?.storage?.images.orEmpty() } }
+            // The next image shouldn't be writable just because this one was
+            client.setWritable(false)
+            folder.createDirectories()
+            val work = folder.resolveSibling(".${folder.fileName} taking back")
+            work.deleteRecursively()
+            work.resolve("files").createDirectories()
+            try {
+                val img = work.resolve("stick.img").toFile()
+                img.outputStream().buffered(1 shl 20).use { out -> client.downloadImage(image.name, out, ::ZstdInputStream) { n, _ -> progress(n, image.size) } }
+                val job = currentCoroutineContext()
+                val (copied, ejected) = FatStick(img).use { s -> s.copyTo(work.resolve("files").toFile()) { job.ensureActive() } to s.ejected }
+                img.delete()
+                withContext(NonCancellable) {
+                    Exchange.swap(folder, work.resolve("files"))
+                    // PiKVM needs a second to see that the image was changed
+                    delay(maxOf(0, unplugged + 2500 - System.currentTimeMillis()))
+                    val changed = state.value.msd?.storage?.images?.get(image.name)?.modTs
+                    remember(note.value.copy(stamp = stamp(), changed = changed))
+                }
+                notice(listOfNotNull(
+                    if (copied.files == 1) "1 file is back" else "${copied.files} files are back",
+                    if (copied.damaged.isEmpty()) null else "Damaged and left out: " + copied.damaged.take(3).joinToString() + (if (copied.damaged.size > 3) " and ${copied.damaged.size - 3} more" else ""),
+                    if (ejected) null else "The stick wasn't ejected over there, so the last changes may be missing",
+                ).joinToString(". "))
+            } finally {
+                runCatching { work.deleteRecursively() }
+            }
+        }
     }
 
     override fun uploadUrl(url: String, partition: String) =
@@ -373,7 +502,7 @@ class ActiveSession(
             // Under another name until it is whole, so half an image is never mistaken for one
             val part = File(to.path + ".part")
             try {
-                part.outputStream().use { client.downloadImage(image, it, progress) }
+                part.outputStream().use { client.downloadImage(image, it, progress = progress) }
                 java.nio.file.Files.move(part.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             } finally {
                 part.delete()

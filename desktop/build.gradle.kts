@@ -43,6 +43,7 @@ dependencies {
     implementation(libs.jna)
     implementation(libs.jna.platform)
     implementation(libs.jediterm)
+    implementation(libs.aircompressor)
     runtimeOnly(libs.slf4j.nop)
 
     fun natives(to: Configuration, system: String) {

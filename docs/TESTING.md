@@ -17,14 +17,14 @@ be looked at, so Git ignores them. Those in the README are copies in `docs/image
 ## A PiKVM without the hardware
 
 `testing/up.sh` starts PiKVM's own server (`kvmd`), its Janus plugin, the media server and `ttyd`, with fake hardware behind
-them. Log in at https://localhost:8443 with `admin` / `admin`, from an app or a browser. Stop it with `testing/up.sh down`.
+them. The virtual drive is PiKVM's own code too, on ordinary folders. Log in at https://localhost:8443 with `admin` / `admin`, from an app or a browser. Stop it with `testing/up.sh down`.
 
 It needs Debian or Ubuntu, also inside WSL 2, and the packages listed at the top of the script. The first start downloads and
 builds PiKVM's parts at a known version; set `KVMD_REF` and `USTREAMER_REF` to `master` to try the newest.
 
 `testing/run-integration.sh` tests `core` against it, which both apps use, and then the whole desktop app: colours in the picture,
 the tone in the computer's sound, a tone sent through the microphone and its silence when muted, the size and profile of every
-webcam frame, files, the USB stick made of files, the terminal, and that memory stays level. `testing/sound.sh` gives it a virtual loudspeaker and microphone.
+webcam frame, files, the virtual drive, the USB stick made of files, whole turns of the file exchange, the terminal, and that memory stays level. `testing/sound.sh` gives it a virtual loudspeaker and microphone.
 
 | To | Do |
 |---|---|
@@ -55,3 +55,5 @@ On a PC:
 3. Alt Tab and the Windows key, in a window and in full screen
 4. Two screens with different scaling: full screen, the small window, and moving between them
 5. Locking Windows and coming back
+6. An image as CD and then as USB stick, each time looking at what the other computer shows
+7. One turn of the file exchange with Windows on the other side: give, change a file there, eject, take back

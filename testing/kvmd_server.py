@@ -4,7 +4,8 @@ PiKVM's real server code with fake hardware behind it.
 
 Everything the app talks to is upstream kvmd: HTTP routing, auth, validators, the WebSocket protocol,
 GPIO, OCR and the media server. Only what needs a real board is replaced: USB gadgets, ATX wiring,
-the capture chip and the PiKVM Switch. Whatever the "host" receives can be read from
+the capture chip and the PiKVM Switch. The virtual drive is PiKVM's own code too, on ordinary folders in
+place of the kernel's. Whatever the "host" receives can be read from
 GET /api/test/events, and cleared with DELETE /api/test/events.
 
 Usage: kvmd_server.py <kvmd checkout> <run dir> <kvmd|media>
@@ -13,6 +14,7 @@ Usage: kvmd_server.py <kvmd checkout> <run dir> <kvmd|media>
 import __future__
 import asyncio
 import contextlib
+import dataclasses
 import datetime
 import importlib.machinery
 import os
@@ -55,9 +57,10 @@ from kvmd.keyboard.mappings import WEB_TO_EVDEV  # noqa: E402
 from kvmd.mouse import MOUSE_TO_EVDEV  # noqa: E402
 from kvmd.plugins.hid import BaseHid  # noqa: E402
 from kvmd.plugins.ugpio.noop import Plugin as NoopGpio  # noqa: E402
-from kvmd.plugins.msd import (  # noqa: E402
-    MsdConnectedError, MsdDisconnectedError, MsdImageExistsError, MsdImageNotSelected, MsdUnknownImageError,
-)
+from kvmd import env  # noqa: E402
+from kvmd.nbd.types import NbdImage, NbdState, NbdStateBinding, NbdStateDevice  # noqa: E402
+from kvmd.plugins.msd.otg import Plugin as OtgMsd, fs as msd_fs  # noqa: E402
+from kvmd.plugins.msd.otg.drive import Drive  # noqa: E402
 
 EVENTS: list = []
 KEYS = {v: k for (k, v) in WEB_TO_EVDEV.items()}
@@ -199,148 +202,102 @@ async def _pin_read(_, pin: str) -> bool:
 
 
 async def _pin_write(self, pin: str, state: bool) -> None:
+    if pin == USB_CABLE and state and not PINS.get(pin):
+        _usb_plugged_in()
     PINS[pin] = state
     self._notifier.notify()
 
 
-(NoopGpio.read, NoopGpio.write) = (_pin_read, _pin_write)
+def _pin_register(_, pin: str, initial) -> None:
+    PINS[pin] = bool(initial)
 
 
-class _Writer:
-    def __init__(self, msd: "FakeMsd", name: str, size: int) -> None:
-        self.msd, self.name, self.size, self.data = msd, name, size, bytearray()
-
-    def get_chunk_size(self) -> int:
-        return 65536
-
-    async def write_chunk(self, chunk: bytes) -> int:
-        self.data += chunk
-        self.msd.changed()
-        return len(self.data)
+(NoopGpio.read, NoopGpio.write, NoopGpio.register_output) = (_pin_read, _pin_write, _pin_register)
 
 
-class _Reader:
-    def __init__(self, data: bytes) -> None:
-        self.data = data
+# ----- The virtual drive -----
 
-    def get_total_size(self) -> int:
-        return len(self.data)
-
-    def get_chunk_size(self) -> int:
-        return 65536
-
-    async def read_chunked(self):
-        for i in range(0, len(self.data), 65536):
-            yield self.data[i:i + 65536]
+env.SYSFS_PREFIX = RUN
+env.ETC_PREFIX = RUN
+USB_CABLE = "22"  # __v3_usb_breaker__
+MSD = f"{RUN}/msd"
+GADGET = f"{RUN}/sys/kernel/config/usb_gadget/kvmd"
+LUN = f"{GADGET}/functions/mass_storage.usb0/lun.0"
 
 
-class FakeMsd(Sub):
+def _usb_plugged_in() -> None:
+    """Computers look at what kind of drive it is only when USB gets connected."""
+    with open(f"{LUN}/cdrom") as file:
+        log("usb", "cd" if file.read().strip() == "1" else "stick")
+
+
+class FakeNbd:
+    """KVMD-NBD, which attaches images from other servers."""
+
     def __init__(self) -> None:
-        super().__init__()
-        self.images = {
-            "debian-13.2.0-amd64-netinst.iso": (b"debian" * 20000, 790 * 1024 ** 2),
-            "memtest86-usb.img": (b"memtest" * 1000, 512 * 1024 ** 2),
-            "Win11_25H2_English_x64.iso": (b"windows" * 1000, 7300 * 1024 ** 2),
-        }
-        self.image = None
-        self.remote = None
-        self.cdrom = True
-        self.rw = False
-        self.connected = False
-        self.writer = None
+        self.state = NbdState(time.time(), NbdStateDevice(f"{RUN}/nbd"), None)
+        self.changed = asyncio.Event()
+        self.changed.set()
 
-    def _info(self, name: str) -> dict:
-        (_, size) = self.images[name]
-        return {
-            "name": name, "size": size, "complete": True, "in_storage": True, "removable": True,
-            "writable": name.endswith(".img"), "cdromable": size < 8 * 1024 ** 3, "proto": "storage",
-            "mod_ts": 1765000000.0 + len(name) * 86400,
-        }
+    def _set(self, binding) -> NbdState:
+        self.state = NbdState(time.time(), self.state.device, binding)
+        self.changed.set()
+        return self.state
 
-    async def get_state(self) -> dict:
-        img = None
-        if self.remote:
-            img = {
-                "name": self.remote.split("/")[-1], "size": 10 ** 9, "complete": True, "in_storage": False,
-                "removable": False, "writable": False, "cdromable": True, "url": self.remote,
-                "proto": self.remote.split(":")[0], "mod_ts": time.time(),
-            }
-        elif self.image:
-            img = {**self._info(self.image), "url": None}
-        w = self.writer
-        return {
-            "enabled": True, "online": True, "busy": bool(w),
-            "drive": {"image": img, "connected": self.connected, "cdrom": self.cdrom, "rw": self.rw},
-            "storage": {
-                "images": {name: self._info(name) for name in self.images},
-                "parts": {
-                    "": {"size": 29 * 1024 ** 3, "free": 17 * 1024 ** 3, "writable": True},
-                    "nas": {"size": 4 * 1024 ** 4, "free": 1024 ** 4, "writable": False},
-                },
-                "downloading": None,
-                "uploading": ({"name": w.name, "size": w.size, "written": len(w.data)} if w else None),
-            },
-        }
+    async def plan(self, url: str, params: dict) -> NbdState:
+        log("msd_remote", url, params)
+        image = NbdImage(url, url.split(":")[0], url.split("/")[-1], 10 ** 9, time.time(), False)
+        return self._set(NbdStateBinding("1", image, "planned", None))
 
-    def is_remote_url(self, url: str) -> bool:
-        return "://" in url
+    async def unplan(self) -> NbdState:
+        return self._set(None)
 
-    async def set_params(self, name=None, guess=None, cdrom=None, rw=None, remote_url=None, remote_params=None) -> None:
-        if self.connected:
-            raise MsdConnectedError()
-        if remote_url:
-            log("msd_remote", remote_url, remote_params)
-            self.remote = remote_url
-        elif name is not None:
-            if name and name not in self.images:
-                raise MsdUnknownImageError()
-            (self.remote, self.image) = (None, name or None)
-        self.cdrom = (self.cdrom if cdrom is None else cdrom)
-        self.rw = (self.rw if rw is None else rw) and not self.cdrom
-        self.changed()
+    async def bind(self) -> NbdState:
+        return self._set(dataclasses.replace(self.state.binding, status="running"))
 
-    async def set_connected(self, connected: bool) -> None:
-        if connected and not (self.image or self.remote):
-            raise MsdImageNotSelected()
-        if not connected and not self.connected:
-            raise MsdDisconnectedError()
-        self.connected = connected
-        log("msd_connected", connected)
-        self.changed()
+    async def unbind(self) -> NbdState:
+        return self._set(self.state.binding and dataclasses.replace(self.state.binding, status="stopped"))
 
-    @contextlib.asynccontextmanager
-    async def read_image(self, name: str):
-        if name not in self.images:
-            raise MsdUnknownImageError()
-        yield _Reader(self.images[name][0])
+    async def poll_state(self):
+        while True:
+            await self.changed.wait()
+            self.changed.clear()
+            yield self.state
 
-    @contextlib.asynccontextmanager
-    async def write_image(self, name: str, size: int, activate: bool, remove_incomplete: bool):
-        name = name.strip("/")
-        if self.connected:
-            raise MsdConnectedError()
-        if name in self.images:
-            raise MsdImageExistsError()
-        self.writer = _Writer(self, name, size)
-        self.changed()
-        try:
-            yield self.writer
-            self.images[name] = (bytes(self.writer.data), len(self.writer.data))
-            if activate:
-                self.image = name
-        finally:
-            self.writer = None
-            self.changed()
 
-    async def remove(self, name: str) -> None:
-        if name not in self.images:
-            raise MsdUnknownImageError()
-        del self.images[name]
-        self.image = (None if self.image == name else self.image)
-        self.changed()
+def make_msd() -> OtgMsd:
+    """PiKVM's own virtual drive. Of the kernel's half only what a file can't do by itself is added."""
+    for path in (MSD, LUN, f"{RUN}/etc", f"{GADGET}/configs/c.1", f"{RUN}/sys/class/udc/test.usb"):
+        os.makedirs(path, exist_ok=True)
+    os.symlink(f"{GADGET}/functions/mass_storage.usb0", f"{GADGET}/configs/c.1/mass_storage.usb0")
+    with open(f"{GADGET}/UDC", "w") as file:
+        file.write("test.usb\n")
+    for (param, value) in {"file": "", "cdrom": "1", "ro": "1", "forced_eject": ""}.items():
+        with open(f"{LUN}/{param}", "w") as file:
+            file.write(value + "\n")
+    with open(f"{RUN}/etc/fstab", "w") as file:
+        file.write(f"LABEL=PIMSD {MSD} ext4 nofail,ro,X-kvmd.otgmsd-root={MSD} 0 0\n")
+    for (name, size) in {
+        "debian-13.2.0-amd64-netinst.iso": 790 * 1024 ** 2, "memtest86-usb.img": 512 * 1024 ** 2,
+        "Win11_25H2_English_x64.iso": 7300 * 1024 ** 2,
+    }.items():
+        with open(f"{MSD}/{name}", "wb") as file:
+            file.truncate(size)
 
-    async def reset(self) -> None:
-        log("msd_reset")
+    find_mountpoint = msd_fs._find_closest_mountpoint
+    msd_fs._find_closest_mountpoint = (lambda path: MSD if path.startswith(MSD) else find_mountpoint(path))
+
+    set_image_path = Drive.set_image_path
+
+    def set_and_eject(self, path: str) -> None:
+        set_image_path(self, path)
+        if not path:
+            with open(f"{LUN}/file", "w") as file:
+                file.write("\n")
+        log("msd_connected", bool(path))
+
+    Drive.set_image_path = set_and_eject
+    return OtgMsd(types.SimpleNamespace(remount_cmd=["/bin/true", "{mode}"]), FakeNbd())
 
 
 class FakeStreamer(Sub):
@@ -613,7 +570,7 @@ def main() -> None:
         ),
         im=FakeInfo(), log_reader=FakeLog(), ugpio=UserGpio(config.gpio), ocr=Ocr(**config.ocr._unpack()),
         switch=FakeSwitch(int(os.environ.get("KVMD_TEST_PORTS", "0"))), alerts=FakeAlerts(),
-        hid=hid, atx=FakeAtx(), msd=FakeMsd(), streamer=streamer, snapshoter=FakeSnapshoter(),
+        hid=hid, atx=FakeAtx(), msd=make_msd(), streamer=streamer, snapshoter=FakeSnapshoter(),
         allow_redirects=[], keymap_path=f"{KVMD}/contrib/keymaps/en-us", stream_forever=False,
     )
     api = TestApi()

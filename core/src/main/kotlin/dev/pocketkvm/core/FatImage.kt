@@ -20,8 +20,13 @@ import java.time.ZonedDateTime
  * Nothing is written to this computer. The layout is worked out first, and [open] then makes up the bytes as they are
  * read, so gigabytes can go straight to PiKVM. That works because every file lies in one piece, one after the other.
  * Links are left out, because they could lead anywhere, or round in circles.
+ *
+ * With [room] the stick gets as big as that, or bigger if the files need it. It may be empty then.
  */
-class FatImage(sources: List<File>, private val now: Instant = Instant.now(), private val zone: ZoneId = ZoneId.systemDefault()) {
+class FatImage(
+    sources: List<File>, private val now: Instant = Instant.now(), private val zone: ZoneId = ZoneId.systemDefault(),
+    private val room: Long = 0, private val label: String = "POCKETKVM",
+) {
     /** A file or folder. [name] is valid and unique in its folder. */
     private class Node(val name: String, val short: ByteArray, val file: File, val children: List<Node>?, val bytes: Long, val changed: Instant) {
         var cluster = 0
@@ -35,6 +40,7 @@ class FatImage(sources: List<File>, private val now: Instant = Instant.now(), pr
     private val plain = ArrayList<Node>().also { all -> fun add(l: List<Node>) { l.forEach { if (it.children == null) all += it else add(it.children) } }; add(top) }
 
     val fileCount: Int get() = plain.size
+    private val name = label.take(11).padEnd(11)
     /** What the files take up by themselves. */
     val contentBytes: Long = plain.sumOf { it.bytes }
 
@@ -45,7 +51,7 @@ class FatImage(sources: List<File>, private val now: Instant = Instant.now(), pr
     private val pieces: List<IntArray>
 
     init {
-        if (plain.isEmpty() && folders.isEmpty()) throw IOException("There is nothing to copy")
+        if (room == 0L && plain.isEmpty() && folders.isEmpty()) throw IOException("There is nothing to copy")
         var perCluster = 0
         var count = 0L
         for ((sectors, limit) in SIZES) {
@@ -54,7 +60,9 @@ class FatImage(sources: List<File>, private val now: Instant = Instant.now(), pr
             // Some room to spare, should somebody make the stick writable
             val used = need(tableBytes(top, true)) + folders.sumOf { need(tableBytes(it.children!!, false)) } + plain.sumOf { need(it.bytes) }
             perCluster = sectors
-            count = maxOf(used + need(8L shl 20), FEWEST_CLUSTERS)
+            // Each cluster also takes up four bytes in both tables
+            val wanted = (room / SECTOR - START - RESERVED - 4) * SECTOR / (size + 8)
+            count = maxOf(used + need(8L shl 20), FEWEST_CLUSTERS, wanted)
             if (count * size <= limit) break
         }
         // The partition table counts sectors in 32 bits
@@ -141,7 +149,7 @@ class FatImage(sources: List<File>, private val now: Instant = Instant.now(), pr
         boot.putShort(0).putShort(0).put(0xF8.toByte()).putShort(0).putShort(63).putShort(255).putInt(START).putInt(partitionSectors.toInt())
         boot.putInt(fatSectors).putShort(0).putShort(0).putInt(2).putShort(INFO.toShort()).putShort(BACKUP.toShort())
         boot.position(64)
-        boot.put(0x80.toByte()).put(0).put(0x29).putInt(serial).put(LABEL.toByteArray()).put("FAT32   ".toByteArray())
+        boot.put(0x80.toByte()).put(0).put(0x29).putInt(serial).put(name.toByteArray()).put("FAT32   ".toByteArray())
         boot.put(byteArrayOf(0xF4.toByte(), 0xEB.toByte(), 0xFD.toByte())) // Halts, should somebody start from it
         boot.putShort(510, 0xAA55.toShort())
 
@@ -217,7 +225,7 @@ class FatImage(sources: List<File>, private val now: Instant = Instant.now(), pr
 
     private fun table(l: List<Node>, self: Node?, parent: Int): ByteArray {
         val out = ByteArrayOutputStream()
-        if (self == null) out.write(entry(LABEL.toByteArray(), 0x08, 0, 0, now)) else {
+        if (self == null) out.write(entry(name.toByteArray(), 0x08, 0, 0, now)) else {
             out.write(entry(".          ".toByteArray(), 0x10, self.cluster, 0, self.changed))
             out.write(entry("..         ".toByteArray(), 0x10, parent, 0, self.changed))
         }
@@ -238,7 +246,7 @@ class FatImage(sources: List<File>, private val now: Instant = Instant.now(), pr
 
     /** Long names are spread over extra entries of 13 characters, last part first. */
     private fun longName(n: Node): List<ByteArray> {
-        val check = n.short.fold(0) { sum, b -> (((sum and 1) shl 7) + (sum ushr 1) + (b.toInt() and 0xFF)) and 0xFF }
+        val check = checksum(n.short)
         val parts = n.name.chunked(13)
         return parts.indices.reversed().map { i ->
             val c = CharArray(13) { k -> parts[i].getOrElse(k) { if (k == parts[i].length) '\u0000' else '\uFFFF' } }
@@ -252,26 +260,25 @@ class FatImage(sources: List<File>, private val now: Instant = Instant.now(), pr
         }
     }
 
-    private companion object {
-        const val SECTOR = 512
+    internal companion object {
+        private const val SECTOR = 512
         /** The partition starts at 1 MB, as usual. */
-        const val START = 2048
-        const val RESERVED = 32
-        const val INFO = 1
-        const val BACKUP = 6
-        const val LABEL = "POCKETKVM  "
+        private const val START = 2048
+        private const val RESERVED = 32
+        private const val INFO = 1
+        private const val BACKUP = 6
         /** With fewer it would count as FAT16. */
-        const val FEWEST_CLUSTERS = 65_600L
-        const val MOST_CLUSTERS = 0x0FFFFFF0L
-        const val MOST_ENTRIES = 65_536
-        const val LONGEST = 255
+        private const val FEWEST_CLUSTERS = 65_600L
+        private const val MOST_CLUSTERS = 0x0FFFFFF0L
+        private const val MOST_ENTRIES = 65_536
+        private const val LONGEST = 255
         /** Windows takes these for devices, whatever comes after the dot. */
-        val DEVICES = setOf("con", "prn", "aux", "nul") + (1..9).flatMap { listOf("com$it", "lpt$it") }
+        private val DEVICES = setOf("con", "prn", "aux", "nul") + (1..9).flatMap { listOf("com$it", "lpt$it") }
         /** Sectors per cluster, and up to which size. The usual ones. */
-        val SIZES = listOf(1 to (260L shl 20), 8 to (8L shl 30), 16 to (16L shl 30), 32 to (32L shl 30), 64 to Long.MAX_VALUE)
-        val FIRST_DAY: ZonedDateTime = ZonedDateTime.of(1980, 1, 1, 0, 0, 0, 0, ZoneId.of("UTC"))
+        private val SIZES = listOf(1 to (260L shl 20), 8 to (8L shl 30), 16 to (16L shl 30), 32 to (32L shl 30), 64 to Long.MAX_VALUE)
+        private val FIRST_DAY: ZonedDateTime = ZonedDateTime.of(1980, 1, 1, 0, 0, 0, 0, ZoneId.of("UTC"))
 
-        fun nodes(files: List<File>, depth: Int): List<Node> {
+        private fun nodes(files: List<File>, depth: Int): List<Node> {
             if (depth > 60) throw IOException("The folders are nested too deeply")
             val names = HashSet<String>()
             val shorts = HashSet<String>()
@@ -288,6 +295,9 @@ class FatImage(sources: List<File>, private val now: Instant = Instant.now(), pr
             return out
         }
 
+        /** Ties the parts of a long name to the short one. */
+        fun checksum(short: ByteArray): Int = short.fold(0) { sum, b -> (((sum and 1) shl 7) + (sum ushr 1) + (b.toInt() and 0xFF)) and 0xFF }
+
         /** Other systems allow names that Windows can't open. */
         fun allowed(n: String): String =
             n.map { if (it < ' ' || it in "\"*/:<>?\\|") '_' else it }.joinToString("").take(LONGEST).trimEnd('.', ' ').trimStart(' ').ifEmpty { "_" }
@@ -303,7 +313,7 @@ class FatImage(sources: List<File>, private val now: Instant = Instant.now(), pr
         }
 
         /** The name for very old systems, 8 + 3 characters, such as `LETTER~1TXT`. */
-        fun short(name: String, taken: HashSet<String>): ByteArray {
+        private fun short(name: String, taken: HashSet<String>): ByteArray {
             fun clean(s: String) = s.uppercase().filter { it != ' ' && it != '.' }.map { if (it in 'A'..'Z' || it in '0'..'9' || it in "!#$%&'()-@^_`{}~") it else '_' }.joinToString("")
             val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
             val base = clean(name.take(dot)).ifEmpty { "_" }
@@ -317,6 +327,6 @@ class FatImage(sources: List<File>, private val now: Instant = Instant.now(), pr
             }
         }
 
-        fun plainName(short: ByteArray): String = String(short, 0, 8).trimEnd() + String(short, 8, 3).trimEnd().let { if (it.isEmpty()) "" else ".$it" }
+        private fun plainName(short: ByteArray): String = String(short, 0, 8).trimEnd() + String(short, 8, 3).trimEnd().let { if (it.isEmpty()) "" else ".$it" }
     }
 }

@@ -31,9 +31,12 @@ import okio.BufferedSink
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.SequenceInputStream
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 
 /** A refusal from the server, with its own explanation as the message. */
 class KvmException(val status: Int, message: String) : IOException(message) {
@@ -91,6 +94,15 @@ class DeviceCookies(private val base: HttpUrl) : CookieJar {
 
 /** PiKVM's HTTP API. Every call suspends and throws [KvmException] when the device refuses. */
 class KvmClient(val base: HttpUrl, pin: String? = null, builder: OkHttpClient.Builder = OkHttpClient.Builder()) {
+    companion object {
+        /** What Zstandard data starts with. */
+        private val ZSTD = byteArrayOf(0x28, 0xB5.toByte(), 0x2F, 0xFD.toByte())
+        /** The switch in PiKVM's USB cable. */
+        const val USB_CABLE = "__v3_usb_breaker__"
+        /** The name `kvmd-otgconf --make-gpio-config` gives it. */
+        const val DRIVE_SWITCH = "mass_storage.usb0"
+    }
+
     val cookies = DeviceCookies(base)
 
     val http: OkHttpClient = builder
@@ -195,6 +207,40 @@ class KvmClient(val base: HttpUrl, pin: String? = null, builder: OkHttpClient.Bu
     }
 
     suspend fun setDriveConnected(on: Boolean) = post("api/msd/set_connected", "connected" to on)
+
+    /** What the computer took the drive for when USB was last connected, true for a CD drive. Null while that isn't known. */
+    @Volatile private var seenAsCd: Boolean? = null
+
+    /**
+     * Plugs the drive in. A computer looks only once, when USB gets connected, whether it is a CD drive or a USB stick. So after a
+     * change of that, USB has to be reconnected, which takes the keyboard, mouse, sound and camera away for two seconds.
+     * [cable] is [KvmState.usbCable].
+     */
+    suspend fun plugDriveIn(cdrom: Boolean, cable: String?) {
+        setDriveConnected(true)
+        if (cable == null || seenAsCd == cdrom) return
+        gpioSwitch(cable, false)
+        withContext(NonCancellable) {
+            delay(1500)
+            // Whatever happens, the computer must get its keyboard back
+            var last: Exception? = null
+            for (i in 1..8) {
+                last = try { gpioSwitch(cable, true); null } catch (e: Exception) { e }
+                if (last == null) break
+                delay(700)
+            }
+            last?.let { throw KvmException(500, "PiKVM's USB cable is still off. Turn it on under Keyboard and mouse. (${it.message})") }
+        }
+        seenAsCd = cdrom
+    }
+
+    /**
+     * Shows the drive to the computer or hides it, where [KvmState.driveSwitch] exists. PiKVM reconnects USB for that, and does nothing
+     * with images while the drive is hidden.
+     */
+    suspend fun startDrive() { seenAsCd = null; gpioSwitch(DRIVE_SWITCH, true) }
+    suspend fun stopDrive(connected: Boolean) { if (connected) setDriveConnected(false); gpioSwitch(DRIVE_SWITCH, false) }
+
     suspend fun removeImage(name: String) = post("api/msd/remove", "image" to name)
     suspend fun resetDrive() = post("api/msd/reset")
 
@@ -244,14 +290,21 @@ class KvmClient(val base: HttpUrl, pin: String? = null, builder: OkHttpClient.Bu
         }
     }
 
-    suspend fun downloadImage(name: String, out: OutputStream, progress: (Long, Long) -> Unit) {
-        val call = patient.newCall(request("api/msd/read", "image" to name))
+    /** With [unzstd], which unpacks Zstandard, PiKVM packs the image for the way. The size is unknown then. An old PiKVM may still send it plain. */
+    suspend fun downloadImage(name: String, out: OutputStream, unzstd: ((InputStream) -> InputStream)? = null, progress: (Long, Long) -> Unit) {
+        val call = patient.newCall(if (unzstd == null) request("api/msd/read", "image" to name) else request("api/msd/read", "image" to name, "compress" to "zstd"))
         call.await().use { r ->
             cancellable(call) {
-                val size = r.body.contentLength()
+                var size = r.body.contentLength()
                 val buf = ByteArray(128 * 1024)
                 var total = 0L
-                r.body.byteStream().use { input ->
+                var from = r.body.byteStream()
+                if (unzstd != null) {
+                    val start = from.readNBytes(4)
+                    val all = SequenceInputStream(start.inputStream(), from)
+                    from = if (start.contentEquals(ZSTD)) unzstd(all).also { size = 0 } else all
+                }
+                from.use { input ->
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break

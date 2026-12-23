@@ -43,6 +43,9 @@ import androidx.compose.ui.unit.dp
 import dev.pocketkvm.core.GpioItem
 import kotlinx.coroutines.launch
 import dev.pocketkvm.core.MsdImage
+import dev.pocketkvm.core.driveSwitch
+import dev.pocketkvm.core.usbCable
+import dev.pocketkvm.session.Exchange
 import dev.pocketkvm.session.Kvm
 import dev.pocketkvm.session.Sticks
 import dev.pocketkvm.session.Transfer
@@ -140,7 +143,15 @@ fun DrivePanel(kvm: Kvm) {
     var partition by remember { mutableStateOf("") }
     val files = LocalFiles.current
 
-    if (!msd.online) Note("The virtual drive is offline.", color = Ink.warn)
+    val switch = state.driveSwitch
+    if (!msd.online) {
+        Note(if (switch == null) "The virtual drive is offline. If it is turned off in PiKVM's configuration, the guide shows how to start it from here." else "The virtual drive is stopped. The remote computer doesn't see it.", color = Ink.warn)
+        if (switch != null) {
+            Buttons { Act("Start the drive", Modifier.weight(1f), tone = Tone.MAIN, enabled = !switch.busy) { kvm.request("Start the drive") { startDrive() } } }
+            Note("PiKVM's USB is reconnected for that, so keyboard and mouse are away for a few seconds.")
+        }
+        return
+    }
     Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Dot(if (d.connected) Ink.on else Ink.line)
         Column(Modifier.weight(1f)) {
@@ -156,16 +167,24 @@ fun DrivePanel(kvm: Kvm) {
     }
     Buttons(Modifier.padding(top = 4.dp)) {
         if (d.connected) Act("Unplug", Modifier.weight(1f), enabled = msd.online && !msd.busy) { kvm.request("Unplug") { setDriveConnected(false) } }
-        else Act("Plug into the remote computer", Modifier.weight(1f), tone = Tone.MAIN, enabled = ready && image != null) { kvm.request("Plug in") { setDriveConnected(true) } }
+        else Act("Plug into the remote computer", Modifier.weight(1f), tone = Tone.MAIN, enabled = ready && image != null) { kvm.request("Plug in") { plugDriveIn(d.cdrom, state.usbCable) } }
+        if (switch != null) Act("Stop the drive", Modifier.weight(1f), enabled = !msd.busy && !switch.busy && transfer == null) { kvm.request("Stop the drive") { stopDrive(d.connected) } }
     }
+    if (switch != null) Note("Stopping hides the drive from the remote computer. Keyboard and mouse are away for a few seconds.")
     transfer?.let { TransferCard(it, kvm::cancelTransfer) }
     val up = msd.storage.uploading
     if (up != null && transfer == null) Note("Someone else is uploading ${up.name}: ${fileSize(up.written)} of ${fileSize(up.size)}", color = Ink.warn)
     if (msd.storage.downloading != null && transfer == null) Note("Someone is downloading ${msd.storage.downloading!!.name}")
+    val isExchange = image?.inStorage == true && image.name == Exchange.NAME
+    if (isExchange) Note(if (s.exchange) "This is the stick of the file exchange. Its own menu brings the files back." else "This is the stick of the file exchange, which is turned off in App settings.")
     if (image != null && !image.complete && up == null) Note("This image is incomplete. The upload may have been interrupted.", color = Ink.bad)
 
     ChoiceRow("Show it as", listOf(true to "CD/DVD", false to "USB stick"), d.cdrom, ready && image?.cdromable != false) { v -> kvm.request("Drive type") { setCdrom(v) } }
     if (image != null && !image.cdromable) Note("Too big for a DVD, so only a USB stick will work.")
+    if (!d.connected && image != null) Note(
+        if (state.usbCable != null) "When this changes, plugging in also reconnects PiKVM's USB for two seconds. The remote computer notices the change only then."
+        else "The remote computer may notice a change here only after PiKVM's USB cable was out for a moment.",
+    )
     SwitchRow("Let the remote computer write to it", d.rw, ready && !d.cdrom && image?.writable != false, detail = if (d.rw) "Changes are saved into the image" else null) { v -> kvm.request("Writable") { setWritable(v) } }
 
     Group("Images on PiKVM") {
@@ -179,7 +198,7 @@ fun DrivePanel(kvm: Kvm) {
         if (image?.inStorage == true) Buttons {
             Act("Download", Modifier.weight(1f), Icons.Filled.Download, enabled = ready && transfer == null) { files.save("Save the image", image.name.substringAfterLast('/')) { kvm.download(image.name, it) } }
             Act("Delete", Modifier.weight(1f), Icons.Filled.Delete, Tone.DANGER, ready && image.removable) {
-                ask = Question("Delete ${image.name}?", "It is removed from PiKVM's storage for good.", "Delete", danger = true) { kvm.request("Delete") { removeImage(image.name) } }
+                ask = Question("Delete ${image.name}?", "It is removed from PiKVM's storage for good." + if (isExchange) " Files on it that you haven't taken back are lost." else "", "Delete", danger = true) { kvm.request("Delete") { removeImage(image.name) } }
             }
         }
     }
@@ -189,7 +208,7 @@ fun DrivePanel(kvm: Kvm) {
         Buttons { Act("Upload from this computer", Modifier.weight(1f), Icons.Filled.Upload, enabled = ready && transfer == null) { files.open("Choose an image") { kvm.upload(it, partition) } } }
         if (s.packFiles) Buttons {
             val scope = rememberCoroutineScope()
-            Act("Files as a USB stick", Modifier.weight(1f), Icons.Filled.Usb, enabled = msd.online && !msd.busy && transfer == null && (!d.connected || Sticks.swap(msd, 0, "") != null)) {
+            Act("Files as a USB stick", Modifier.weight(1f), Icons.Filled.Usb, enabled = msd.online && !msd.busy && transfer == null && (!d.connected || Sticks.old(msd)?.plugged == true)) {
                 files.openSeveral("Choose the files") { l -> scope.launch { askToPack(kvm, l, partition, {}) { ask = it } } }
             }
         }

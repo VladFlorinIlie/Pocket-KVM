@@ -74,7 +74,40 @@ The three buttons at the top. A green dot means it is really running.
 Upload an image from your device or a link, pick it, and tap **Plug into the computer**. **Network image** uses a file on
 another server without copying it. While **Let the computer write to it** is on, don't cut PiKVM's power.
 
+Pick **CD/DVD** or **USB stick** before plugging it in. Systems look at that only when USB is connected, so after a change the app
+reconnects PiKVM's USB cable. Keyboard and mouse are away for two seconds.
+
 Uploads continue in the background.
+
+### Hiding the drive
+
+An empty CD drive on the computer is normal: PiKVM always shows its drive, with or without an image. The app can stop and start it
+under **Virtual drive** once PiKVM has a switch for that. In PiKVM's terminal, as root:
+
+```
+rw
+cat > /etc/kvmd/override.d/drive-switch.yaml <<'END'
+kvmd:
+    gpio:
+        drivers:
+            otgconf:
+                type: otgconf
+        scheme:
+            mass_storage.usb0:
+                driver: otgconf
+                pin: mass_storage.usb0
+                mode: output
+                pulse: false
+END
+kvmd -m > /dev/null && systemctl restart kvmd
+ro
+```
+
+This is PiKVM's own switch, described in [its documentation](https://docs.pikvm.org/usb_dynamic). The restart happens only if the file is correct. To undo it,
+delete the file and restart `kvmd`.
+
+While the drive is stopped, PiKVM can't take or delete images. Starting and stopping reconnects USB, so keyboard and mouse are away for a few seconds.
+To have it stopped after each start of PiKVM, add `otg: {devices: {msd: {start: false}}}` to `/etc/kvmd/override.yaml` and restart PiKVM.
 
 ## Macros
 

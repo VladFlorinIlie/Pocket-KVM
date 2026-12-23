@@ -85,6 +85,11 @@ object Desktop {
 
     fun openPrivacySettings(what: String) { runCatching { Runtime.getRuntime().exec(arrayOf("explorer.exe", "ms-settings:privacy-$what")) } }
 
+    fun openFolder(folder: Path) {
+        if (onWindows) ProcessBuilder("explorer.exe", folder.toString()).start()
+        else if (runCatching { ProcessBuilder("xdg-open", folder.toString()).start() }.isFailure) java.awt.Desktop.getDesktop().open(folder.toFile())
+    }
+
     fun browse(url: String) {
         // Java knows only some of Linux's desktops
         if (onWindows || runCatching { ProcessBuilder("xdg-open", url).start() }.isFailure) runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }

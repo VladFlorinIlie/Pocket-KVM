@@ -35,6 +35,7 @@ They talk only to your PiKVM. No account, no cloud, no ads, no analytics.
 | Floating window over other apps | Small window on top of others |
 | Fingerprint lock | Mute shortcut that works in every program (Windows) |
 | | Drop files on the window and they arrive as a USB stick |
+| | A folder that both computers use in turns |
 
 The full list, next to the web interface, is in [docs/FEATURES.md](docs/FEATURES.md).
 

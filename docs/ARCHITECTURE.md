@@ -22,6 +22,7 @@ for fingers and Android's life cycle, the other for a mouse and several windows.
 | `core/Macro` | Scripts in the web interface's format |
 | `core/VideoSockets` | The other two video streams |
 | `core/FatImage` | Makes a USB stick image out of files, while it is being uploaded |
+| `core/FatStick` | Reads such an image after another computer wrote to it. Trusts nothing in it |
 
 - **Janus trickles.** PiKVM's addresses arrive after the offer, or before we have processed it, so early ones wait in a queue.
 - **A new offer for every change.** Turning the microphone on, or the computer opening the webcam, means reconnecting the media. The web interface does the same. Muting on a PC only silences the track.
@@ -71,6 +72,7 @@ Runs on Java 21, which the program brings along.
 | `Main` | The windows, the tray, notifications |
 | `App` | What outlives the window: stores, the connection, keyboard and mouse capture |
 | `session/ActiveSession` | One connection, implementing the `Kvm` interface that the screens see |
+| `session/Sticks`, `Exchange` | Which image on PiKVM is the USB stick made of files, and whose turn it is in the file exchange |
 | `media/WebRtcPlayer` | Video, sound, microphone and camera over WebRTC |
 | `media/PicturePlayer` | Direct H.264 (decoded by FFmpeg) and MJPEG |
 | `media/VideoScreen` | Holds the newest frame and draws it in any window |
@@ -83,6 +85,9 @@ Runs on Java 21, which the program brings along.
 - **AltGr** arrives from Windows as Ctrl plus AltGr. The Ctrl is invented and gets dropped.
 - **What the WebRTC library hands out has to be given back.** Every video frame must be released, or memory grows by 40 MB a second at 720p. Tracks can't be freed while a sender or transceiver object is still held. Clean-up runs on one thread, step by step, and the video loop survives errors as well as exceptions.
 - **A grabbed mouse** is read directly from the device, so that nothing gets lost and Windows adds no acceleration of its own. The hidden pointer stays on one spot. Where that isn't possible, `HeldPointer` puts it back after each movement, which is why that spot keeps away from the edges. Under Wayland not even that works, so the app says so and leaves the mouse alone.
+- **PiKVM notices changes in its image storage a second late.** Until then a new image can't be read or deleted, and the name of a deleted one is still taken. `ActiveSession` waits for the list instead of for a fixed time.
+- **A computer looks at the kind of drive only when USB is connected.** So after a change between CD and stick, `KvmClient.plugDriveIn` takes PiKVM's USB cable out for a moment.
+- **Whose turn it is in the file exchange** comes from PiKVM's state, not from what the app did last, because the drive can be changed in other places too.
 - **What Windows calls must stay alive.** Java may clear away a callback that nothing in Java uses any more. `KeyboardHook` holds on to its own until the hook is gone.
 - **WebRTC picks sound devices by itself** while it starts, so ours are set after that.
 - **Machine code lies next to the program** in `native`, not inside jars, so nothing is unpacked into temporary folders at start. The paths are Java options in `desktop/build.gradle.kts`.

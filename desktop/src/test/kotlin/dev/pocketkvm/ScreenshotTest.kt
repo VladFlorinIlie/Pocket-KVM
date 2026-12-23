@@ -102,6 +102,13 @@ class ScreenshotTest {
     @Test fun soundMuted() = session("sound-muted", Panel.SOUND, kvm = talking(muted = true))
     @Test fun soundBlocked() = session("sound-blocked", Panel.SOUND, kvm = talking().apply { hardware.value = hardware.value.copy(micBlocked = true, cameraBlocked = true); media.value = media.value.copy(cameraLive = false, cameraProblem = "HD Webcam C920 can't be used. Another program may have it open.") }, height = 1100)
     @Test fun drive() = session("drive", Panel.DRIVE, height = 1000)
+    private fun exchanging(t: dev.pocketkvm.session.Turn) = FakeKvm().apply {
+        settings.value = settings.value.copy(exchange = true)
+        exchange.value = exchange.value.copy(turn = t, image = dev.pocketkvm.core.MsdImage(dev.pocketkvm.session.Exchange.NAME, 1 shl 27))
+    }
+    @Test fun exchangeHere() = session("exchange-here", Panel.EXCHANGE, kvm = exchanging(dev.pocketkvm.session.Turn.HERE))
+    @Test fun exchangeThere() = session("exchange-there", Panel.EXCHANGE, kvm = exchanging(dev.pocketkvm.session.Turn.THERE))
+    @Test fun exchangeWaiting() = session("exchange-waiting", Panel.EXCHANGE, kvm = exchanging(dev.pocketkvm.session.Turn.WAITING))
     @Test fun upload() = session("upload", Panel.DRIVE, kvm = FakeKvm().apply { transfer.value = Transfer("Upload", "ubuntu-26.04-desktop-amd64.iso", 2_100_000_000, 6_300_000_000) })
     @Test fun text() = session("text", Panel.TEXT)
     @Test fun shortcuts() = session("shortcuts", Panel.SHORTCUTS)

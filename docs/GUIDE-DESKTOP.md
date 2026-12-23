@@ -94,6 +94,9 @@ Drop an image on the window, or upload it under **Virtual drive**, pick it, and 
 **Network image** uses a file on another server without copying it. While **Let the remote computer write to it** is on, don't cut
 PiKVM's power.
 
+Pick **CD/DVD** or **USB stick** before plugging it in. Systems look at that only when USB is connected, so after a change the app
+reconnects PiKVM's USB cable. Keyboard and mouse are away for two seconds.
+
 ### Ordinary files
 
 The other computer can only be given a drive, not single files. Turn on **App settings › Files as a USB stick**, and then drop any
@@ -102,11 +105,58 @@ there, click **Plug into the remote computer**.
 
 - Changes over there don't come back to your files. To get something back, let the computer write to the stick, unplug it, and download the image.
 - A single file can have up to 4 GB. The stick has at least 34 MB, even for a small file, and has to fit into PiKVM's storage.
-- Every drop makes a new stick. If one is already there, choose **Replace** or **Keep both**. Replacing deletes the old one, so drop everything
-  you want on the new one. If the old one is plugged in, eject it on the other computer first; it then gets the new one by itself. If the upload
-  fails, the old one is plugged in again.
+- There is one stick, `Pocket KVM files.img`. The next drop replaces it after asking you, so drop everything you want on it together. If it is
+  plugged in, eject it on the other computer first; it then gets the new one by itself.
 - Anything else has to be unplugged before you upload. PiKVM can't change its storage while the other computer uses it.
 - Delete the image under **Virtual drive** when you no longer need it.
+
+### File exchange
+
+**App settings › File exchange** adds a menu for a folder that both computers use in turns.
+
+1. Put files into the folder, or drop them on the window while the menu is open, and click **Give to the remote computer**. It gets a USB stick
+   with them and may change everything on it.
+2. When it is done, eject the stick there and click **Take back**. Your folder then holds what was on the stick.
+
+Changed a file here while the other computer has the stick? Eject it there and click **Send my files again**. Whatever was changed there is lost then.
+
+- The folder is `Pocket KVM exchange` in your user folder, with one folder inside for each PiKVM. What was in it before is kept next to it, in
+  `(before)`, until you take files back again.
+- The stick has 128 MB. App settings can make it bigger. The whole stick goes to PiKVM whenever you changed something, so small is faster.
+- It uses PiKVM's only virtual drive. While an image is plugged in there, the exchange waits. If the stick gets unplugged under
+  **Virtual drive**, its files wait on PiKVM until you take them back.
+- Don't format the stick on the other computer. The app reads FAT32 only, the format it comes with.
+- Don't cut PiKVM's power while the other computer has the stick.
+
+### Hiding the drive
+
+An empty CD drive on the remote computer is normal: PiKVM always shows its drive, with or without an image. The app can stop and start it
+under **Virtual drive** once PiKVM has a switch for that. In PiKVM's terminal, as root:
+
+```
+rw
+cat > /etc/kvmd/override.d/drive-switch.yaml <<'END'
+kvmd:
+    gpio:
+        drivers:
+            otgconf:
+                type: otgconf
+        scheme:
+            mass_storage.usb0:
+                driver: otgconf
+                pin: mass_storage.usb0
+                mode: output
+                pulse: false
+END
+kvmd -m > /dev/null && systemctl restart kvmd
+ro
+```
+
+This is PiKVM's own switch, described in [its documentation](https://docs.pikvm.org/usb_dynamic). The restart happens only if the file is correct. To undo it,
+delete the file and restart `kvmd`.
+
+While the drive is stopped, PiKVM can't take or delete images. Starting and stopping reconnects USB, so keyboard and mouse are away for a few seconds.
+To have it stopped after each start of PiKVM, add `otg: {devices: {msd: {start: false}}}` to `/etc/kvmd/override.yaml` and restart PiKVM.
 
 ## Macros
 

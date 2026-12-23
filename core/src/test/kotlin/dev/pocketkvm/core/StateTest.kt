@@ -12,6 +12,20 @@ class StateReducerTest {
     private var s = KvmState()
     private fun ev(type: String, json: String) { s = r.reduce(s, type, KvmJson.parseToJsonElement(json).jsonObject) }
 
+    @Test fun `images get their names from the list, and the chosen one its real state`() {
+        // As kvmd sends it right after an upload
+        val event = """{"enabled":true,"online":true,"busy":false,"drive":{"image":{"name":"x/a.img","size":5,"complete":false,"in_storage":true,"url":null},"connected":false,"cdrom":false,"rw":false},
+            "storage":{"images":{"x/a.img":{"size":5,"mod_ts":1.5,"writable":true,"cdromable":true,"removable":true,"complete":true},"b.iso":{"size":6,"complete":false}},"parts":{}}}"""
+        val r = StateReducer()
+        var s = r.reduce(KvmState(), "msd", KvmJson.parseToJsonElement(event).jsonObject)
+        assertEquals(listOf("x/a.img", "b.iso"), s.msd!!.storage.images.values.map { it.name })
+        assertTrue(s.msd!!.drive.image!!.complete)
+        s = r.reduce(s, "msd", KvmJson.parseToJsonElement("""{"drive":{"image":{"name":"b.iso","size":6,"complete":true,"in_storage":true},"connected":false,"cdrom":true,"rw":false}}""").jsonObject)
+        assertEquals("really incomplete", false, s.msd!!.drive.image!!.complete)
+        s = r.reduce(s, "msd", KvmJson.parseToJsonElement("""{"drive":{"image":{"name":"b.iso","size":6,"complete":true,"in_storage":false,"proto":"smb"},"connected":false,"cdrom":true,"rw":false}}""").jsonObject)
+        assertEquals("from another server, only the same name", true, s.msd!!.drive.image!!.complete)
+    }
+
     @Test fun `partial hid updates keep the rest`() {
         ev("hid", """{"enabled":true,"online":true,"busy":false,"connected":null,"keyboard":{"online":true,"leds":{"caps":false,"num":true}},"mouse":{"online":true,"absolute":true,"outputs":{"available":["usb","usb_rel"],"active":"usb"}}}""")
         ev("hid", """{"keyboard":{"leds":{"caps":true,"num":false,"scroll":false}}}""")
@@ -88,5 +102,15 @@ class DeviceUrlTest {
         assertEquals("https://[fd7a::1]/", parseDeviceUrl("[fd7a::1]").toString())
         assertNull(parseDeviceUrl(""))
         assertNull(parseDeviceUrl("not a host"))
+    }
+
+    /** What PiKVM sends when its configuration keeps the drive hidden from the start. */
+    @Test fun `a drive that was never started is offline, and nothing else breaks`() {
+        val r = StateReducer()
+        val s = r.reduce(KvmState(), "msd", KvmJson.parseToJsonElement("""{"enabled":true,"online":false,"busy":false,"storage":null,"drive":null}""").jsonObject)
+        assertEquals(MsdState(enabled = true, online = false), s.msd)
+        // Turned on later in PiKVM's terminal
+        val on = r.reduce(s, "msd", KvmJson.parseToJsonElement("""{"enabled":true,"online":true,"busy":false,"storage":{"images":{"a.iso":{"size":5,"complete":true}},"parts":{},"uploading":null,"downloading":null},"drive":{"image":null,"connected":false,"cdrom":true,"rw":false}}""").jsonObject)
+        assertEquals("a.iso", on.msd!!.storage.images.values.single().name)
     }
 }

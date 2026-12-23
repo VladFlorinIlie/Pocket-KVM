@@ -215,10 +215,10 @@ fun Act(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, 
     }
 }
 
-/** With [enter], the Enter key says yes. Not for what is hard to undo. [other] is a second way to say yes. */
+/** With [enter], the Enter key says yes. Not for what is hard to undo. */
 data class Question(
     val title: String, val text: String, val confirm: String, val danger: Boolean = false, val enter: Boolean = false,
-    val other: Pair<String, () -> Unit>? = null, val action: () -> Unit,
+    val action: () -> Unit,
 )
 
 @Composable
@@ -236,7 +236,6 @@ fun Ask(q: Question?, close: () -> Unit) {
         },
         dismissButton = {
             TextButton(close) { Text("Cancel") }
-            q.other?.let { (name, run) -> TextButton({ close(); run() }) { Text(name) } }
         },
         containerColor = Ink.raised,
     )

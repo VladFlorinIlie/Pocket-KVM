@@ -3,7 +3,6 @@ package dev.pocketkvm
 import dev.onvoid.webrtc.media.video.VideoCaptureCapability
 import dev.pocketkvm.core.MsdDrive
 import dev.pocketkvm.core.MsdImage
-import dev.pocketkvm.core.MsdPart
 import dev.pocketkvm.core.MsdState
 import dev.pocketkvm.core.MsdStorage
 import dev.pocketkvm.data.Device
@@ -47,19 +46,16 @@ class PartsTest {
     }
 
     @Test fun `which USB stick a drop replaces`() {
-        fun image(n: String, removable: Boolean = true) = n to MsdImage(n, 40, removable = removable)
-        val images = mapOf(image("a 2026-12-20 10.00.00.img"), image("b 2026-12-21 10.00.00.img"), image("debian.iso"), image("disk 2026.img"), image("x/c 2026-12-19 10.00.00.img"))
-        fun msd(chosen: String? = null, plugged: Boolean = false, free: Long = 1000) = MsdState(
-            enabled = true, online = true, drive = MsdDrive(chosen?.let(images::get), plugged), storage = MsdStorage(images, mapOf("" to MsdPart(5000, free), "x" to MsdPart(5000, free))),
-        )
-        assertEquals("the newest", "b 2026-12-21 10.00.00.img", Sticks.swap(msd("debian.iso"), 40, "")!!.old.name)
-        assertEquals("the chosen one", "a 2026-12-20 10.00.00.img", Sticks.swap(msd("a 2026-12-20 10.00.00.img", true), 40, "")!!.old.name)
-        assertEquals("something else is plugged in", null, Sticks.swap(msd("debian.iso", true), 40, ""))
-        assertEquals("never the user's own images", null, Sticks.swap(MsdState(storage = MsdStorage(mapOf(image("debian.iso"), image("disk 2026.img")))), 40, ""))
-        assertEquals(false, Sticks.swap(msd(), 1000, "")!!.firstDelete)
-        assertEquals("no room for both", true, Sticks.swap(msd(free = 30), 40, "")!!.firstDelete)
-        assertEquals("deleting it frees nothing there", false, Sticks.swap(msd("x/c 2026-12-19 10.00.00.img", free = 30), 40, "")!!.firstDelete)
-        assertEquals(true, Sticks.nameFor("my: notes?.txt").matches(Regex("my_ notes_ \\d{4}-.*\\.img")))
+        fun msd(chosen: String?, plugged: Boolean, vararg names: String) = names.associateWith { MsdImage(it, 40, removable = true) }.let {
+            MsdState(enabled = true, online = true, drive = MsdDrive(it[chosen], plugged), storage = MsdStorage(it))
+        }
+        val ours = Sticks.NAME
+        assertEquals(null, Sticks.old(null))
+        assertEquals("never the user's own images", null, Sticks.old(msd("debian.iso", true, "debian.iso", "files.img", "x/old $ours")))
+        assertEquals(false, Sticks.old(msd("debian.iso", true, "debian.iso", ours))!!.plugged)
+        assertEquals(false, Sticks.old(msd(ours, false, ours))!!.plugged)
+        assertEquals(true, Sticks.old(msd("x/$ours", true, "debian.iso", ours, "x/$ours"))!!.plugged)
+        assertEquals(listOf(ours, "x/$ours"), Sticks.old(msd(null, false, "debian.iso", ours, "x/$ours"))!!.images.map { it.name })
     }
 
     @Test fun `a held pointer tells how far the mouse went`() {

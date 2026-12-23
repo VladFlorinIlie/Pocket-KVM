@@ -427,10 +427,124 @@ class KvmUiTest {
         tag("Plug into the remote computer").performClick()
         tag("USB stick").performClick()
         tag("memtest86-usb.img").performScrollTo().performClick()
-        assertEquals(listOf("/api/msd/set_connected?connected=1", "/api/msd/set_params?cdrom=0", "/api/msd/set_params?image=memtest86-usb.img"), requests.toList())
+        val cable = "/api/gpio/switch?channel=__v3_usb_breaker__"
+        assertEquals(listOf("/api/msd/set_connected?connected=1", "$cable&state=0", "$cable&state=1", "/api/msd/set_params?cdrom=0", "/api/msd/set_params?image=memtest86-usb.img"), requests.toList())
         tag("Upload from this computer").performScrollTo().performClick()
         tag("Download").performScrollTo().performClick()
         assertEquals(listOf("upload my.iso", "download debian-13.2.0-amd64-netinst.iso to debian-13.2.0-amd64-netinst.iso"), kvm.calls.takeLast(2))
+    }
+
+    private fun FakeKvm.withDriveSwitch(on: Boolean) {
+        val g = state.value.gpio!!
+        val outputs = g.state.outputs + (dev.pocketkvm.core.KvmClient.DRIVE_SWITCH to dev.pocketkvm.core.GpioChannel(online = true, state = on))
+        state.value = state.value.copy(gpio = g.copy(state = g.state.copy(outputs = outputs)), msd = state.value.msd!!.copy(online = on))
+    }
+
+    @Test fun `the drive can be stopped`() {
+        open(Panel.DRIVE) { withDriveSwitch(true) }
+        tag("Stop the drive").performScrollTo().performClick()
+        assertEquals(listOf("/api/gpio/switch?channel=mass_storage.usb0&state=0"), requests.toList())
+    }
+
+    @Test fun `and started again`() {
+        open(Panel.DRIVE) { withDriveSwitch(false) }
+        tag("Start the drive").performScrollTo().performClick()
+        assertEquals(listOf("/api/gpio/switch?channel=mass_storage.usb0&state=1"), requests.toList())
+        rule.onNodeWithText("Images on PiKVM").assertDoesNotExist()
+    }
+
+    @Test fun `without PiKVM's switch the drive can't be stopped`() {
+        open(Panel.DRIVE)
+        tag("Stop the drive").assertDoesNotExist()
+    }
+
+    // ---- File exchange ------------------------------------------------------------------------------------------
+
+    private fun FakeKvm.turn(t: dev.pocketkvm.session.Turn, obstacle: String? = null) {
+        configure { it.copy(exchange = true) }
+        exchange.value = exchange.value.copy(turn = t, obstacle = obstacle, image = dev.pocketkvm.core.MsdImage(dev.pocketkvm.session.Exchange.NAME, 1 shl 27))
+    }
+
+    @Test fun `the exchange is off until someone turns it on`() {
+        val kvm = open(Panel.MENU)
+        tag("File exchange").assertDoesNotExist()
+        kvm.configure { it.copy(exchange = true) }
+        rule.waitForIdle()
+        tag("File exchange").performScrollTo().performClick()
+        tag("Give to the remote computer").assertExists()
+    }
+
+    @Test fun `the settings turn it on, and then ask for its size`() {
+        val kvm = open(Panel.APP)
+        assertEquals(false to 128, kvm.settings.value.run { exchange to exchangeMb })
+        tag("Size of its stick").assertDoesNotExist()
+        tag("File exchange").performScrollTo().performClick()
+        assertTrue(kvm.settings.value.exchange)
+        tag("128 MB").performScrollTo().performClick()
+        tag("1 GB").performClick()
+        assertEquals(1024, kvm.settings.value.exchangeMb)
+    }
+
+    @Test fun `files here can be given`() {
+        val kvm = open(Panel.EXCHANGE) { turn(dev.pocketkvm.session.Turn.HERE) }
+        tag("Take back").assertDoesNotExist()
+        rule.onNodeWithText("3 files", substring = true).assertExists()
+        tag("Give to the remote computer").performClick()
+        tag("Open the folder").performScrollTo().performClick()
+        assertEquals(listOf("give", "open folder"), kvm.calls)
+    }
+
+    @Test fun `files there can only be taken back`() {
+        val kvm = open(Panel.EXCHANGE) { turn(dev.pocketkvm.session.Turn.THERE) }
+        tag("Give to the remote computer").assertDoesNotExist()
+        tag("Delete the stick").assertDoesNotExist()
+        rule.onNodeWithText("Eject the stick", substring = true).assertExists()
+        tag("Take back").performClick()
+        tag("Send my files again").performClick()
+        tag("Cancel").performClick()
+        assertEquals(listOf("take back"), kvm.calls)
+        tag("Send my files again").performClick()
+        tag("Send again").performClick()
+        assertEquals("give instead", kvm.calls.last())
+    }
+
+    @Test fun `files that wait are given up only after a yes`() {
+        val kvm = open(Panel.EXCHANGE) { turn(dev.pocketkvm.session.Turn.WAITING) }
+        tag("Give again").performClick()
+        tag("Take back").performClick()
+        tag("Replace with the files here").performClick()
+        tag("Cancel").performClick()
+        assertEquals(listOf("give", "take back"), kvm.calls)
+        tag("Replace with the files here").performClick()
+        tag("Replace").performClick()
+        assertEquals("give instead", kvm.calls.last())
+        tag("Delete the stick").performScrollTo().performClick()
+        rule.onNodeWithText("They are lost then", substring = true).assertExists()
+        tag("Delete").performClick()
+        assertEquals("Delete", kvm.calls.last())
+        assertEquals("/api/msd/remove?image=Pocket%20KVM%20exchange.img", requests.last())
+    }
+
+    @Test fun `with something in the way nothing can be pressed`() {
+        val kvm = open(Panel.EXCHANGE) { turn(dev.pocketkvm.session.Turn.WAITING, "\"debian.iso\" is plugged in as the virtual drive. Unplug it there first.") }
+        listOf("Take back", "Give again", "Replace with the files here").forEach { tag(it).assertIsNotEnabled() }
+        tag("Open Virtual drive").performClick()
+        tag("Images on PiKVM").assertExists()
+        assertEquals(emptyList<String>(), kvm.calls)
+    }
+
+    @Test fun `and neither while a file is on its way`() {
+        open(Panel.EXCHANGE) { turn(dev.pocketkvm.session.Turn.HERE); transfer.value = dev.pocketkvm.session.Transfer("Upload", "debian.iso", 1, 5) }
+        tag("Give to the remote computer").assertIsNotEnabled()
+    }
+
+    @Test fun `the drive menu says what that stick is`() {
+        open(Panel.DRIVE) {
+            turn(dev.pocketkvm.session.Turn.THERE)
+            val m = state.value.msd!!
+            state.value = state.value.copy(msd = m.copy(drive = m.drive.copy(image = m.drive.image!!.copy(name = dev.pocketkvm.session.Exchange.NAME, inStorage = true), connected = true)))
+        }
+        rule.onNodeWithText("stick of the file exchange", substring = true).assertExists()
     }
 
     @Test fun `image can't be changed while plugged in`() {
@@ -563,12 +677,12 @@ class KvmUiTest {
         tag("Files as a USB stick").performScrollTo().performClick()
         rule.waitUntil(5000) { rule.onAllNodesWithText("Upload").fetchSemanticsNodes().isNotEmpty() }
         tag("Upload").performClick()
-        assertEquals(listOf("stick ${notes.name} with 1 files"), kvm.calls)
+        assertEquals(listOf("stick with 1 files"), kvm.calls)
     }
 
     private fun FakeKvm.oldStick(plugged: Boolean, rw: Boolean = false) {
         val m = state.value.msd!!
-        val old = m.storage.images.values.first().copy(name = "photos 2026-12-22 10.00.00.img", removable = true)
+        val old = m.storage.images.values.first().copy(name = dev.pocketkvm.session.Sticks.NAME, removable = true)
         state.value = state.value.copy(msd = m.copy(drive = m.drive.copy(image = old, connected = plugged, cdrom = false, rw = rw), storage = m.storage.copy(images = m.storage.images + (old.name to old))))
         configure { it.copy(packFiles = true) }
     }
@@ -577,27 +691,24 @@ class KvmUiTest {
         rule.waitUntil(5000) { rule.onAllNodesWithText("Replace").fetchSemanticsNodes().isNotEmpty() }
     }
 
-    @Test fun `an earlier USB stick can be replaced or kept`() {
+    @Test fun `an earlier USB stick is replaced after a yes`() {
         val kvm = open(Panel.DRIVE) { oldStick(plugged = false) }
         dropFiles()
-        tag("Keep both").performClick()
-        assertEquals("stick ${notes.name} with 1 files", kvm.calls.last())
+        rule.onNodeWithText("eject it", substring = true).assertDoesNotExist()
+        tag("Cancel").performClick()
+        assertEquals(0, kvm.calls.size)
         dropFiles()
         tag("Replace").performClick()
-        assertEquals("stick ${notes.name} with 1 files for photos 2026-12-22 10.00.00.img", kvm.calls.last())
-        dropFiles()
-        tag("Cancel").performClick()
-        assertEquals(2, kvm.calls.size)
+        assertEquals("stick with 1 files", kvm.calls.single())
     }
 
-    @Test fun `a plugged in USB stick can only be replaced, with a warning`() {
+    @Test fun `replacing a plugged in USB stick comes with a warning`() {
         val kvm = open(Panel.DRIVE) { oldStick(plugged = true, rw = true) }
         dropFiles()
-        tag("Keep both").assertDoesNotExist()
         rule.onNodeWithText("saved on the old one is lost", substring = true).assertExists()
         rule.onNodeWithText("eject it", substring = true).assertExists()
         tag("Replace").performClick()
-        assertEquals("stick ${notes.name} with 1 files for photos 2026-12-22 10.00.00.img", kvm.calls.single())
+        assertEquals("stick with 1 files", kvm.calls.single())
     }
 
     @Test fun `a grabbed mouse clicks through the keyboard on the picture`() {

@@ -84,6 +84,10 @@ data class Settings(
     val interfaceSize: Int = 100,
     /** Ordinary files can be sent as the contents of a virtual USB stick. */
     val packFiles: Boolean = false,
+    /** A folder that this computer and the other one use in turns. */
+    val exchange: Boolean = false,
+    /** Size of its stick. */
+    val exchangeMb: Int = 128,
 ) {
     fun inputOptions(muted: Boolean) = InputOptions(
         muted = muted, badLink = badLink, swapCtrlCaps = swapCtrlCaps, syncCaps = syncCaps, magicKey = magicKey,

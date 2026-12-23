@@ -2,6 +2,7 @@ package dev.pocketkvm
 
 import dev.pocketkvm.core.Link
 import dev.pocketkvm.data.DeviceStore
+import dev.pocketkvm.data.ExchangeStore
 import dev.pocketkvm.data.MacroStore
 import dev.pocketkvm.data.MuteHotkey
 import dev.pocketkvm.data.SettingsStore
@@ -51,6 +52,7 @@ class PocketApp {
     val settings = SettingsStore()
     val windows = WindowStore()
     private val macros = MacroStore()
+    private val exchanges = ExchangeStore()
     private val hardware = Hardware(scope)
 
     private val _session = MutableStateFlow<ActiveSession?>(null)
@@ -60,7 +62,7 @@ class PocketApp {
         val d = devices[id] ?: return
         val last = _session.value
         closeSession()
-        _session.value = ActiveSession(d, devices, settings, macros, hardware, after = last?.videoJob)
+        _session.value = ActiveSession(d, devices, settings, macros, hardware, exchanges, after = last?.videoJob)
     }
 
     fun closeSession() {

@@ -322,7 +322,7 @@ class ActiveSession(
 
     override fun download(image: String, to: Uri) =
         transfer(Transfer("Download", image, 0, state.value.msd?.storage?.images?.get(image)?.size ?: 0), "Saved") { progress ->
-            (context.contentResolver.openOutputStream(to, "wt") ?: throw java.io.IOException("Can't write there")).use { client.downloadImage(image, it, progress) }
+            (context.contentResolver.openOutputStream(to, "wt") ?: throw java.io.IOException("Can't write there")).use { client.downloadImage(image, it, progress = progress) }
         }
 
     override fun cancelTransfer() { transferJob?.cancel() }

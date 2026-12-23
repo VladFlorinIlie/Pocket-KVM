@@ -80,9 +80,19 @@ interface Kvm {
     fun screenshot()
 
     fun upload(file: File, partition: String)
-    /** Uploads the stick and chooses it as the drive, in place of an old one with [swap]. [name] is what the image gets called, together with the time. */
-    fun uploadFiles(stick: FatImage, name: String, partition: String, swap: Sticks.Swap? = null)
+    /** Uploads the stick and chooses it as the drive. It replaces the one that is there. */
+    fun uploadFiles(stick: FatImage, partition: String)
     fun uploadUrl(url: String, partition: String)
+
+    /** Files that this computer and the other one change in turns, see [Exchange]. */
+    val exchange: StateFlow<ExchangeState>
+    suspend fun exchangeContents(): FolderContents
+    fun openExchange()
+    fun addToExchange(files: List<File>)
+    /** With [replace] the files here go there even if the other computer's haven't been taken back, which are lost then. Otherwise it gets those again. */
+    fun give(replace: Boolean = false)
+    fun takeBack()
+
     fun download(image: String, to: File)
     fun cancelTransfer()
 
