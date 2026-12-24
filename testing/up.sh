@@ -116,6 +116,10 @@ sed "s|@RUN@|$RUN|g" nginx.conf > "$RUN/nginx.conf"
 # The shared folder's own rules, with the folders of this test in place of PiKVM's
 sed "s|/run/kvmd/kvmd.sock|$RUN/kvmd.sock|g; s|/run/kvmd-mtp/|$RUN/mtp/|g; s|/run/kvmd-mtp-web/|$RUN/mtp/|g; s|/usr/share/kvmd/extras/mtp/|$PWD/../pikvm/kvmd-mtp/extras/|g" \
     ../pikvm/kvmd-mtp/extras/nginx.ctx-server.conf > "$RUN/mtp-nginx.conf"
+if [ "${KVMD_TEST_ADDON:-yes}" = no ]; then # PiKVM as it comes: no switches, no addresses, no place in memory
+    sed -i '/driver: otgconf\|type: otgconf/d' "$RUN/override.yaml"
+    : > "$RUN/mtp-nginx.conf"
+fi
 echo 'general: { debug_level = 4, configs_folder = "'"$RUN/janus"'", plugins_folder = "'"$RUN/janus/plugins"'", transports_folder = "'"$(dirname "$(find /usr/lib -name libjanus_websockets.so | head -1)")"'" }
 nat: { ignore_mdns = true, full_trickle = true, nice_debug = false, ice_enforce_list = "'"${KVMD_TEST_ICE:-}"'" }
 media: { ipv6 = false, rtp_port_range = "20000-20200", no_media_timer = 0 }
@@ -136,8 +140,9 @@ case "${KVMD_TEST_MODEL:-}" in *-hdmiusb-*) ;; *) KVMD_TEST_MIC=$RUN/mic.raw spa
 spawn mjpeg "$PY" mjpeg.py "$RUN/desktop.jpg" 8189
 spawn ttyd ttyd -W -i 127.0.0.1 -p 8190 bash --norc
 spawn kvmd "$PY" kvmd_server.py "$WORK/kvmd" "$RUN" kvmd
-SHARE=$RUN/mtp/share INFO=$RUN/mtp/info.json PROFILE=$RUN/sys/kernel/config/usb_gadget/kvmd/configs/c.1 \
-    spawn mtp-web "$PY" ../pikvm/kvmd-mtp/kvmd-mtp-web "$RUN/mtp/web.sock"
+[ "${KVMD_TEST_ADDON:-yes}" = no ] ||
+    SHARE=$RUN/mtp/share INFO=$RUN/mtp/info.json PROFILE=$RUN/sys/kernel/config/usb_gadget/kvmd/configs/c.1 \
+        spawn mtp-web "$PY" ../pikvm/kvmd-mtp/kvmd-mtp-web "$RUN/mtp/web.sock"
 spawn media "$PY" kvmd_server.py "$WORK/kvmd" "$RUN" media
 for _ in $(seq 60); do [ -S "$RUN/kvmd.sock" ] && [ -S "$RUN/media.sock" ] && break; sleep 0.25; done
 nginx -c "$RUN/nginx.conf" 2>/dev/null || nginx -c "$RUN/nginx.conf"

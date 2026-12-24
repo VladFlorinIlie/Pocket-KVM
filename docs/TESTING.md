@@ -10,7 +10,7 @@
 | Windows: the system's own functions, such as hook, hotkey, encryption, media libraries | `gradlew :desktop:test` | On Windows; skipped elsewhere |
 | Desktop: the finished program. Loads all machine code and opens the window | `scripts\check-program.ps1 <exe>`, on Linux `scripts/check-program.sh <program>` | The system it is for |
 | Both against PiKVM's real server code | `testing/run-integration.sh` | Linux, see below |
-| Desktop: with other models, from a V0 without virtual drive and H.264 to a V4 Plus | `testing/run-models.sh` | Linux, see below |
+| Desktop: with other models, from a V0 without virtual drive and H.264 to a V4 Plus, and without the add-on | `testing/run-models.sh` | Linux, see below |
 | The add-on's page for a browser, in Chrome | `testing/run-page.sh` | Linux, see below |
 | The add-on: random messages to its MTP program | `pikvm/kvmd-mtp/umtprd/fuzz.sh` | Linux, gcc |
 
@@ -46,6 +46,7 @@ webcam frame, files, the virtual drive, the USB stick made of files, whole turns
 | See the input that arrived | `curl -u admin:admin http://localhost:8080/api/test/events` (`-X DELETE` clears it) |
 | Drop all connections | `curl -u admin:admin -X POST http://localhost:8080/api/test/drop` |
 | Get another model | `KVMD_TEST_MODEL=v2-hdmiusb-rpi4 testing/up.sh`, with the names in kvmd's `configs/kvmd/main` |
+| Get a PiKVM without the add-on | `KVMD_TEST_ADDON=no testing/up.sh` |
 | Get a PiKVM Switch | `KVMD_TEST_PORTS=4 testing/up.sh` |
 | Turn on two-factor login | `KVMD_TEST_TOTP=<secret> testing/up.sh` |
 | Go easy on a slow emulator | `KVMD_TEST_LIGHT=1 testing/up.sh` |

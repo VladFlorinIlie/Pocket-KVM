@@ -321,7 +321,8 @@ def make_msd() -> OtgMsd:
             file.truncate(size)
 
     # Two storages: the card, and the place in memory from the guide. Mounting them for real would need root
-    os.makedirs(f"{MSD}/memory", exist_ok=True)
+    if os.environ.get("KVMD_TEST_ADDON") != "no":
+        os.makedirs(f"{MSD}/memory", exist_ok=True)
     is_mount = os.path.ismount
     os.path.ismount = (lambda path: path in (MSD, f"{MSD}/memory") or is_mount(path))
 

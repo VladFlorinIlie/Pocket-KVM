@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import dev.pocketkvm.core.Link
@@ -92,6 +93,7 @@ class ModelsTest {
         val (model, video) = name.split("-")
         val h264 = video == "hdmi"
         val drive = model !in listOf("v0", "v1")
+        val addOn = drive && System.getenv("KVMD_TEST_ADDON") != "no"
 
         val m = runBlocking { runCatching { withTimeout(20_000) { s.media.first { it.live && it.width > 0 } } }.getOrElse { throw AssertionError("$name: ${s.media.value}, $notices") } }
         assertEquals(if (h264) VideoMode.WEBRTC else VideoMode.MJPEG, m.mode)
@@ -117,7 +119,8 @@ class ModelsTest {
             panel.value = p
             rule.waitForIdle()
             when (p) {
-                Panel.MENU -> { shows("About this PiKVM"); if (drive) shows("File exchange") else { hides("Virtual drive"); hides("File exchange") } }
+                Panel.MENU -> { shows("About this PiKVM"); if (drive) shows("File exchange") else { hides("Virtual drive"); hides("File exchange") }; if (addOn) shows("USB port") else hides("USB port") }
+                Panel.SHARED -> if (!addOn) { rule.waitUntil(5000) { rule.onAllNodesWithText("doesn't have the add-on", substring = true).fetchSemanticsNodes().isNotEmpty() } }
                 Panel.SOUND -> if (h264) shows("Send my microphone") else { shows("no H.264"); hides("Switch to WebRTC") }
                 Panel.VIDEO -> if (h264) shows("Bitrate") else { hides("Bitrate"); hides("Direct H.264"); shows("Resolution") }
                 Panel.INPUT -> if (drive && !model.startsWith("v4")) hides("Absolute suits desktops") else shows("Absolute suits desktops")
