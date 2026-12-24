@@ -7,7 +7,7 @@ for model in "${@:-v0-hdmiusb-rpi3 v1-hdmi-zero2w v2-hdmiusb-rpi4 v2-hdmi-zero2w
     for m in $model; do
         echo "=== $m"
         KVMD_TEST_MODEL=$m testing/up.sh
-        KVMD_TEST_URL=http://localhost:8080 KVMD_TEST_MODEL=$m ./gradlew -q :desktop:test --tests 'dev.pocketkvm.ModelsTest'
+        KVMD_TEST_URL=http://localhost:8080 KVMD_TEST_MODEL=$m ./gradlew -q :desktop:test --rerun --tests 'dev.pocketkvm.ModelsTest'
         if grep -q '<skipped' desktop/build/test-results/test/TEST-dev.pocketkvm.ModelsTest.xml; then echo "skipped" >&2; exit 1; fi
     done
 done

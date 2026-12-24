@@ -13,7 +13,7 @@ HERE=$PWD
 WORK=$HERE/.kvmd
 RUN=${KVMD_TEST_RUN:-/tmp/pocketkvm-test}
 # Known to work together; set to master to try the latest
-KVMD_REF=${KVMD_REF:-d7e9b926d83787415998bdb64de36857873df877}
+KVMD_REF=${KVMD_REF:-a0b83a2453ac953c4acb87d677e21c2de5ffe3c9} # 4.247
 USTREAMER_REF=${USTREAMER_REF:-d33ac57680ca6ede7e3a26ae01b4445d2d9a75d0}
 
 down() {
