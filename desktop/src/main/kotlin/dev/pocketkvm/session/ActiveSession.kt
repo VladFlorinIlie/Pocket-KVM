@@ -409,19 +409,20 @@ class ActiveSession(
         .stateIn(scope, SharingStarted.Eagerly, Exchange.state(null, note.value))
     private val folder: Path get() = Path.of(note.value.folder)
 
-    private fun remember(n: ExchangeNote) { note.value = n; exchanges.save(device.id, n) }
+    /** One change after the other. Two at the same moment, such as from the menu and at the end of a transfer, must not undo each other. */
+    private fun remember(change: (ExchangeNote) -> ExchangeNote = { it }) = synchronized(note) { note.value = change(note.value); exchanges.save(device.id, note.value) }
     private fun stamp() = "${settings.value.exchangeMb} ${Exchange.stamp(folder)}"
 
     override suspend fun exchangeContents(): FolderContents = withContext(Dispatchers.IO) { Exchange.contents(folder) }
 
     override fun openExchange() {
-        launchReporting("Folder") { withContext(Dispatchers.IO) { folder.createDirectories(); remember(note.value); Desktop.openFolder(folder) } }
+        launchReporting("Folder") { withContext(Dispatchers.IO) { folder.createDirectories(); remember(); Desktop.openFolder(folder) } }
     }
 
     override fun addToExchange(files: List<File>) {
         if (Exchange.state(state.value.msd, note.value).turn != Turn.HERE) return notice("Take the files back first, then add more")
         launchReporting("Add") {
-            withContext(Dispatchers.IO) { folder.createDirectories(); remember(note.value); files.forEach { Exchange.copy(it.toPath(), folder) } }
+            withContext(Dispatchers.IO) { folder.createDirectories(); remember(); files.forEach { Exchange.copy(it.toPath(), folder) } }
             notice(if (files.size == 1) "${files[0].name} added" else "${files.size} items added")
         }
     }
@@ -448,28 +449,28 @@ class ActiveSession(
                 Exchange.tooBig(state.value.msd, place, stick.size)?.let { throw IOException(it) }
                 if (now.turn == Turn.THERE) client.setDriveConnected(false)
                 // From here on, a missing stick is no surprise
-                remember(note.value.copy(stamp = null))
+                remember { it.copy(stamp = null) }
                 clear(Exchange::sticks)
                 uploadStick(stick, Exchange.NAME, place, Exchange::sticks, progress)
             } else client.selectImage(now.image!!.name)
             client.setCdrom(false)
             client.setWritable(true)
             // From here on the other computer may change it, whatever happens to this app
-            remember(note.value.copy(stamp = stamp, changed = null, wasInMemory = if (upload) place == Exchange.MEMORY else now.image!!.name.startsWith(Exchange.MEMORY)))
+            remember { it.copy(stamp = stamp, changed = null, wasInMemory = if (upload) place == Exchange.MEMORY else now.image!!.name.startsWith(Exchange.MEMORY)) }
             client.plugDriveIn(cdrom = false, state.value.usbCable)
             notice("The remote computer has the files now")
         }
     }
 
     override fun keepInMemory(on: Boolean) {
-        if (Exchange.state(state.value.msd, note.value).turn == Turn.HERE) remember(note.value.copy(memory = on))
+        if (Exchange.state(state.value.msd, note.value).turn == Turn.HERE) remember { it.copy(memory = on) }
     }
 
     override fun deleteExchange() {
         launchReporting("Delete") {
             clear(Exchange::sticks)
             // It is gone because someone wanted that
-            remember(note.value.copy(stamp = null, changed = null))
+            remember { it.copy(stamp = null, changed = null) }
         }
     }
 
@@ -500,7 +501,8 @@ class ActiveSession(
                     val changed = state.value.msd?.storage?.images?.get(image.name)?.modTs
                     val sound = ejected && copied.damaged.isEmpty()
                     // Without a stamp, the next time brings a new stick and not this one again
-                    remember(note.value.copy(stamp = if (sound) stamp() else null, changed = changed))
+                    val stamp = if (sound) stamp() else null
+                    remember { it.copy(stamp = stamp, changed = changed) }
                     // Frees PiKVM's memory. Unless something may be missing: then the stick is worth another look
                     if (image.name != Exchange.NAME && sound) runCatching { clear(Exchange::sticks) }
                 }

@@ -261,6 +261,18 @@ class EndToEndTest {
         eventually(12, "not deleted") { s.exchange.value.run { image == null && turn == Turn.HERE } && !exchanged.exists() }
     }
 
+    @Test fun `two changes to the exchange at the same moment both count`() {
+        startExchange()
+        for (i in 1..300) {
+            val memory = i % 2 == 0
+            s.deleteExchange()
+            Thread.sleep(0, i * 7_000 % 900_000)
+            s.keepInMemory(memory)
+            Thread.sleep(5)
+            eventually(1, "round $i: keep in memory $memory was forgotten") { s.exchange.value.inMemory == memory }
+        }
+    }
+
     @Test fun `files go there and back, in turns`() {
         startExchange()
         s.keepInMemory(false)
