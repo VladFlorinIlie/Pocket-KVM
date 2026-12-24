@@ -180,7 +180,7 @@ Then turn on **App settings › Shared folder**.
 
 - **The files are in PiKVM's memory**, 256 MB at most (less on a PiKVM with little memory), and gone when PiKVM restarts. They stay when you stop sharing.
 - A file that the remote computer is still writing can be saved once it is complete.
-- On a phone, or anywhere with a browser, PiKVM's start page has **Shared folder** with a list to download from.
+- On a phone, or anywhere with a browser, PiKVM's start page has **Shared folder** while you share. There you can upload, download and delete files.
 
 ### USB port
 
@@ -259,7 +259,7 @@ To have it stopped after each start of PiKVM, add `otg: {devices: {msd: {start: 
 | Keys repeat or stick on a bad network | **Bad connection mode** under **Keyboard and mouse** |
 | The other computer shows a CD drive instead of a USB stick | Unplug it under **Virtual drive** and plug it in again. If that doesn't help, turn **USB cable plugged in** off and on under **Keyboard and mouse** |
 | "The virtual drive is offline" | It is turned off in PiKVM's configuration, see [Hiding the drive](#hiding-the-drive) |
-| "This PiKVM has no shared folder" | Install the add-on, see [Shared folder](#shared-folder). If it is there: `systemctl status kvmd-mtp kvmd-mtp-web` on PiKVM |
+| "This PiKVM doesn't have the add-on for it" | Install the add-on, see [Shared folder](#shared-folder). If it was there before an update of PiKVM, [it has taken itself out](../pikvm/kvmd-mtp/README.md#installing): install its latest version. Otherwise see `systemctl status kvmd-mtp kvmd-mtp-web` on PiKVM |
 | The remote computer doesn't show the shared folder | Stop sharing and start it again. Windows sometimes needs a moment for a new device |
 | "… needs 3 slots on PiKVM's USB port" | Turn something else off under [USB port](#usb-port) |
 | The remote computer has no PiKVM microphone, camera or relative mouse | See whether it is on under [USB port](#usb-port). After an update of PiKVM or a change in its configuration, it may not have had room when PiKVM started |

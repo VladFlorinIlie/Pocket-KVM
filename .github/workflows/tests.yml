@@ -122,7 +122,7 @@ jobs:
       - run: testing/run-models.sh
       - name: Check the add-on for PiKVM
         run: |
-          shellcheck pikvm/kvmd-mtp/{install.sh,uninstall.sh,kvmd-mtp-ctl,umtprd/*.sh}
+          shellcheck pikvm/kvmd-mtp/{install.sh,uninstall.sh,kvmd-mtp-ctl,kvmd-mtp-guard,umtprd/*.sh}
           sudo sysctl -q vm.mmap_rnd_bits=28 # More confuses the compiler's memory checks
           bash pikvm/kvmd-mtp/umtprd/fuzz.sh 1 1
       - name: Build the Linux program

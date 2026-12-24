@@ -1,0 +1,8 @@
+[Unit]
+Description=PiKVM - Watches whether the shared folder is plugged in
+
+[Path]
+PathExists=/sys/kernel/config/usb_gadget/kvmd/configs/c.1/ffs.usb0
+
+[Install]
+WantedBy=multi-user.target

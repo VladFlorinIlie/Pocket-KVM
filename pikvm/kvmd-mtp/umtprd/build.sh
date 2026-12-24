@@ -15,8 +15,8 @@ git -C "$work/src" apply "$here/fixes.patch"
 
 pack="$work/kvmd-mtp"
 mkdir -p "$pack/bin"
-cp -r "$here"/../{extras,kvmd-mtp-ctl,kvmd-mtp-web,kvmd-mtp.service,kvmd-mtp-web.service,umtprd.conf,sysusers.conf,tmpfiles.conf,images-in-memory.mount,env,install.sh,uninstall.sh,README.md} "$pack/"
-chmod 755 "$pack"/{install.sh,uninstall.sh,kvmd-mtp-ctl,kvmd-mtp-web} # Windows forgets that these are programs
+cp -r "$here"/../{extras,kvmd-mtp-ctl,kvmd-mtp-web,kvmd-mtp-guard,kvmd-mtp.service,kvmd-mtp-web.service,kvmd-mtp-guard.service,kvmd-mtp-button.path,kvmd-mtp-button.service,umtprd.conf,sysusers.conf,tmpfiles.conf,images-in-memory.mount,env,install.sh,uninstall.sh,README.md} "$pack/"
+chmod 755 "$pack"/{install.sh,uninstall.sh,kvmd-mtp-ctl,kvmd-mtp-web,kvmd-mtp-guard} # Windows forgets that these are programs
 cp "$work/src/LICENSE" "$pack/LICENSE.umtprd"
 for target in armv7:arm-linux-gnueabihf-gcc aarch64:aarch64-linux-gnu-gcc x86_64:gcc; do
 	make -C "$work/src" clean > /dev/null

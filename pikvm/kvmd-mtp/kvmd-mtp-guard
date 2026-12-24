@@ -1,0 +1,102 @@
+#!/bin/bash
+# kvmd-mtp-guard - takes the add-on out when PiKVM doesn't start with it, such as after an update of PiKVM. Runs once after every start.
+#
+# It doesn't look for reasons. When PiKVM's server or web server doesn't keep running, it moves the add-on's files aside and starts
+# both again. If they keep running now, the files stay aside. If not, something else is wrong, and everything goes back to its place.
+set -uo pipefail
+
+OFF="${OFF:-/etc/kvmd-mtp/off}"
+SWITCH=/etc/kvmd/override.d/mtp-switch.yaml
+EXTRA=/usr/share/kvmd/extras/mtp
+PIKVM="kvmd.service kvmd-nginx.service"
+OURS="kvmd-mtp.service kvmd-mtp-web.service kvmd-mtp-button.path"
+STEADY="${STEADY:-40}" # Whoever runs that many seconds without a break is fine. PiKVM starts them again after 3
+PATIENCE="${PATIENCE:-150}"
+
+log() {
+	echo "$*" >&2
+}
+
+is_steady() {
+	local unit state since now
+	read -r now _ < /proc/uptime
+	for unit in $PIKVM; do
+		# Someone may have turned it off on purpose
+		case "$(systemctl is-enabled "$unit" 2> /dev/null)" in enabled*) ;; *) continue ;; esac
+		state="$(systemctl show -p ActiveState --value "$unit")"
+		since="$(systemctl show -p ActiveEnterTimestampMonotonic --value "$unit")"
+		[ "$state" = active ] && [ $((${now%.*} - since / 1000000)) -ge "$STEADY" ] || return 1
+	done
+}
+
+wait_steady() {
+	local end=$((SECONDS + PATIENCE))
+	until is_steady; do
+		[ "$SECONDS" -lt "$end" ] || return 1
+		sleep 3
+	done
+}
+
+# PiKVM's card is read-only unless somebody is working on it
+writable() {
+	local rc=0 was
+	was="$(findmnt -n -o OPTIONS /)"
+	[[ "$was" == rw* ]] || rw
+	"$@" || rc=1
+	[[ "$was" == rw* ]] || ro
+	return "$rc"
+}
+
+start_pikvm() {
+	# shellcheck disable=SC2086
+	systemctl reset-failed $PIKVM 2> /dev/null
+	# shellcheck disable=SC2086
+	systemctl restart $PIKVM
+}
+
+move_out() {
+	mkdir -p "$OFF" || return 1
+	[ ! -e "$SWITCH" ] || mv -f "$SWITCH" "$OFF/switch.yaml" || return 1
+	[ ! -e "$EXTRA" ] || mv -f "$EXTRA" "$OFF/extra" || return 1
+}
+
+move_back() {
+	[ ! -e "$OFF/switch.yaml" ] || mv -f "$OFF/switch.yaml" "$SWITCH" || return 1
+	[ ! -e "$OFF/extra" ] || mv -f "$OFF/extra" "$EXTRA" || return 1
+	rmdir "$OFF"
+}
+
+stay_out() {
+	date > "$OFF/since"
+	# shellcheck disable=SC2086
+	systemctl disable -q $OURS
+}
+
+say() {
+	log "The Pocket KVM add-on is turned off since $(cat "$OFF/since"), because PiKVM didn't start with it. Install its latest version again."
+}
+
+if [ -e "$OFF/since" ]; then
+	say
+	exit 0
+fi
+# If it exists without that, PiKVM lost its power halfway
+if [ ! -d "$OFF" ]; then
+	wait_steady && exit 0
+	log "PiKVM doesn't keep running. Trying it without the Pocket KVM add-on"
+fi
+# shellcheck disable=SC2086
+systemctl stop $OURS
+if writable move_out; then
+	start_pikvm
+	if wait_steady; then
+		writable stay_out
+		say
+		exit 0
+	fi
+	log "That wasn't it. The add-on goes back to its place"
+fi
+writable move_back || log "The add-on couldn't be put back. Install it again"
+start_pikvm
+# shellcheck disable=SC2086
+systemctl start --no-block $OURS

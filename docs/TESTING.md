@@ -11,6 +11,7 @@
 | Desktop: the finished program. Loads all machine code and opens the window | `scripts\check-program.ps1 <exe>`, on Linux `scripts/check-program.sh <program>` | The system it is for |
 | Both against PiKVM's real server code | `testing/run-integration.sh` | Linux, see below |
 | Desktop: with other models, from a V0 without virtual drive and H.264 to a V4 Plus | `testing/run-models.sh` | Linux, see below |
+| The add-on's page for a browser, in Chrome | `testing/run-page.sh` | Linux, see below |
 | The add-on: random messages to its MTP program | `pikvm/kvmd-mtp/umtprd/fuzz.sh` | Linux, gcc |
 
 No phone, emulator or PiKVM is needed for any of these. The screenshots show every screen with made-up data and are only there to
@@ -41,6 +42,8 @@ webcam frame, files, the virtual drive, the USB stick made of files, whole turns
 | Play a computer that opens the webcam | `testing/.kvmd/hostcam 1280 720 30 60 cam.h264` |
 | Run the desktop app without packaging it | `./gradlew :desktop:run`. On Windows it also takes the keyboard |
 
+`testing/run-page.sh` opens the add-on's page in Chrome and uses it as a person would. `PICTURES=<folder>` keeps screenshots.
+
 From an Android emulator the address is `https://10.0.2.2:8443`.
 
 ## By hand before a release
@@ -63,3 +66,4 @@ On a PC:
 7. One turn of the file exchange with Windows on the other side: give, change a file there, eject, take back
 8. The shared folder with Windows on the other side: copy a file each way, stop and start it twice, and look at keyboard and mouse after each
 9. Everything under **USB port** off and on, and whether the other computer sees it go and come back
+10. After an update of PiKVM: whether the shared folder still works, and what `journalctl -u kvmd-mtp-guard` says

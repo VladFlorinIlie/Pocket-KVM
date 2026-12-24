@@ -1,6 +1,6 @@
 name: Shared folder
-description: Files shared with the computer over USB (MTP)
+description: Files that this computer and the one behind PiKVM both use
 icon: share/svg/led-msd.svg
 path: mtp-share
-daemon: kvmd-mtp
+daemon: kvmd-mtp-button
 place: 30

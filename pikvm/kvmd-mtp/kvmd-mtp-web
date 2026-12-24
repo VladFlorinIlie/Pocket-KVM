@@ -6,11 +6,15 @@ that just that web server can reach, behind PiKVM's login. Uploads, downloads an
 
   GET /mtp-api/state         what is on the USB port, and the room in the folder
   GET /mtp-api/list?path=a/b what is in a folder
+
+  kvmd-otgconf -l | kvmd-mtp-web --info      what is on the port, for kvmd-mtp-ctl
+  kvmd-otgconf -l | kvmd-mtp-web --switches  what there should be a switch for, for install.sh
 """
 
 import http.server
 import json
 import os
+import re
 import socketserver
 import stat
 import sys
@@ -18,7 +22,6 @@ import urllib.parse
 
 SHARE = os.environ.get("SHARE", "/run/kvmd-mtp/share")
 INFO = os.environ.get("INFO", "/run/kvmd-mtp/info.json")
-METAS = os.environ.get("METAS", "/run/kvmd/otg")
 PROFILE = os.environ.get("PROFILE", "/sys/kernel/config/usb_gadget/kvmd/configs/c.1")
 
 
@@ -31,21 +34,33 @@ def get_room() -> dict:
     return {"size": fs.f_blocks * fs.f_frsize, "free": fs.f_bavail * fs.f_frsize}
 
 
+def parse_port(text: str) -> dict:
+    """What is on the USB port, from PiKVM's own tool: `kvmd-otgconf -l`."""
+    limit = re.search(r"^# Endpoints used: \d+ of (\d+)$", text, re.M)
+    functions = [
+        {"name": m[1], "slots": int(m[2]), "description": m[3], "second_mouse": False}
+        for m in re.finditer(r"^[+-] +([\w.-]+) +# *\[(\d+)\] +(.*?)(?: +# .*)?$", text, re.M)
+    ]
+    # Without the numbers nobody could tell whether there is room, and with too much on it, the port fails as a whole
+    if not limit or not functions:
+        raise SystemExit("Can't make sense of what kvmd-otgconf says. The add-on may be too old for this PiKVM")
+    for f in [f for f in functions if f["name"].startswith("hid.") and "Mouse" in f["description"]][1:]:
+        f["second_mouse"] = True
+    return {"version": 1, "slots": int(limit[1]), "functions": functions}
+
+
+def is_optional(f: dict) -> bool:
+    """With the keyboard or the first mouse off, nobody could turn anything on again."""
+    return not f["name"].startswith("hid.") or f["second_mouse"] or not ("Keyboard" in f["description"] or "Mouse" in f["description"])
+
+
 def get_state() -> dict:
     # kvmd-mtp.service writes this once everything is ready, and removes it when it stops
     with open(INFO, encoding="utf-8") as file:
         info = json.load(file)
-    functions = []
-    for name in sorted(os.listdir(METAS)):
-        if name.endswith("@meta.json"):
-            with open(os.path.join(METAS, name), encoding="utf-8") as file:
-                meta = json.load(file)
-            functions.append({
-                "name": meta["function"], "description": meta["description"], "slots": meta["endpoints"],
-                "plugged": os.path.lexists(os.path.join(PROFILE, meta["function"])),
-                "second_mouse": "mouse_alt" in meta["starter"],
-            })
-    return {"version": info["version"], "slots": info["endpoints"], "functions": functions, **get_room()}
+    for f in info["functions"]:
+        f["plugged"] = os.path.lexists(os.path.join(PROFILE, f["name"]))
+    return {**info, **get_room()}
 
 
 def get_list(path: str) -> dict:
@@ -105,6 +120,12 @@ class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
 def main() -> None:
     path = sys.argv[1]
+    if path == "--info":
+        print(json.dumps(parse_port(sys.stdin.read())))
+        return
+    if path == "--switches":
+        print(*(f["name"] for f in parse_port(sys.stdin.read())["functions"] if is_optional(f)))
+        return
     try:
         os.unlink(path)
     except FileNotFoundError:

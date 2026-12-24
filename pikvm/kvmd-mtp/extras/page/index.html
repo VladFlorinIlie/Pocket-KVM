@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Shared folder | PiKVM</title>
+	<link rel="stylesheet" href="page.css">
+	<script src="page.js" defer></script>
+</head>
+<body>
+	<header>
+		<a href="../">PiKVM</a>
+		<h1>Shared folder</h1>
+	</header>
+	<main>
+		<p id="state" role="status">Asking PiKVM …</p>
+		<div id="bar">
+			<nav id="path" aria-label="Folder"></nav>
+			<label id="upload" tabindex="0" role="button">Upload files<input type="file" id="files" multiple tabindex="-1"></label>
+		</div>
+		<ul id="uploads"></ul>
+		<p id="problem" role="alert" hidden></p>
+		<ul id="list"></ul>
+		<p id="room"></p>
+		<p class="hint">The computer behind PiKVM sees this folder as a device like a phone. What one side puts in is there for the other at once. It is kept in PiKVM's memory and is empty after PiKVM restarts.</p>
+	</main>
+</body>
+</html>

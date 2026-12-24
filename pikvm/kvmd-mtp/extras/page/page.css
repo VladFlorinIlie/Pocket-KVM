@@ -1,0 +1,33 @@
+:root { color-scheme: dark; --ground: #36393f; --panel: #202225; --line: #484b51; --text: #dcdcdc; --soft: #a5abb5; --accent: #5b9bd0; --bad: #ef8080; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--text); font: 16px/1.45 system-ui, sans-serif; }
+header { display: flex; align-items: baseline; gap: 16px; padding: 12px 16px; background: var(--panel); }
+h1 { margin: 0; font-size: 18px; font-weight: 600; }
+a { color: var(--accent); }
+main { max-width: 760px; margin: 0 auto; padding: 8px 16px 32px; }
+.hint, #room { color: var(--soft); font-size: 14px; }
+#bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+#path { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+button, #upload { font: inherit; color: var(--text); background: none; border: 0; border-radius: 8px; padding: 9px 14px; min-height: 44px; cursor: pointer; }
+button:hover { background: var(--line); }
+button:focus-visible, a:focus-visible, #upload:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#path button { padding: 9px 8px; color: var(--accent); }
+#path button:last-child { color: var(--text); font-weight: 600; }
+#upload { display: inline-flex; align-items: center; background: #436a8a; color: #fff; }
+#upload:hover { background: #4d7a9f; }
+#upload input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+ul { list-style: none; margin: 0; padding: 0; }
+#list { background: var(--panel); border-radius: 10px; overflow: hidden; }
+#list li, #uploads li { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 4px 4px 4px 16px; border-top: 1px solid var(--line); }
+#list li:first-child, #uploads li:first-child { border-top: 0; }
+#list .empty { justify-content: center; padding: 28px 16px; color: var(--soft); }
+#uploads { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 10px; }
+#uploads:empty { display: none; }
+.name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.name a, .name button { color: var(--text); text-decoration: none; padding: 8px 0; min-height: 0; text-align: left; overflow-wrap: anywhere; }
+.name a:hover, .name button:hover { background: none; text-decoration: underline; }
+.name button::after { content: " ›"; color: var(--soft); }
+.small { display: block; color: var(--soft); font-size: 13px; }
+li > button { color: var(--soft); }
+#problem { color: var(--bad); }
+progress { width: 100%; height: 6px; accent-color: var(--accent); }

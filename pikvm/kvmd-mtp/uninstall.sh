@@ -19,11 +19,12 @@ while read -r func; do
 	[ -L "/sys/kernel/config/usb_gadget/kvmd/configs/c.1/$func" ] || off="$off $func"
 done < <(sed -n 's/^ *pin: \([a-z0-9_.]*\)$/\1/p' /etc/kvmd/override.d/mtp-switch.yaml 2> /dev/null)
 
-systemctl disable --now kvmd-mtp-web.service kvmd-mtp.service 2> /dev/null || true
-rm -f /etc/systemd/system/kvmd-mtp.service /etc/systemd/system/kvmd-mtp-web.service /etc/tmpfiles.d/kvmd-mtp.conf /etc/sysusers.d/kvmd-mtp.conf /etc/kvmd/override.d/mtp-switch.yaml
-rm -f /usr/share/kvmd/extras/mtp/nginx.ctx-server.conf /usr/share/kvmd/extras/mtp/manifest.yaml
+systemctl disable --now kvmd-mtp-guard.service kvmd-mtp-button.path kvmd-mtp-web.service kvmd-mtp.service 2> /dev/null || true
+systemctl stop kvmd-mtp-button.service 2> /dev/null || true
+rm -f /etc/systemd/system/kvmd-mtp{,-web,-guard,-button}.service /etc/systemd/system/kvmd-mtp-button.path /etc/tmpfiles.d/kvmd-mtp.conf /etc/sysusers.d/kvmd-mtp.conf /etc/kvmd/override.d/mtp-switch.yaml
+rm -rf /usr/share/kvmd/extras/mtp /etc/kvmd-mtp/off
 rm -f /etc/kvmd-mtp/umtprd.conf /etc/kvmd-mtp/env
-rm -f /usr/local/bin/umtprd /usr/local/bin/kvmd-mtp-ctl /usr/local/bin/kvmd-mtp-web /usr/local/bin/kvmd-mtp-uninstall
+rm -f /usr/local/bin/umtprd /usr/local/bin/kvmd-mtp-ctl /usr/local/bin/kvmd-mtp-web /usr/local/bin/kvmd-mtp-guard /usr/local/bin/kvmd-mtp-uninstall
 # Only what the installer has made. Someone may have done the same in /etc/fstab
 IMAGES=var-lib-kvmd-msd-memory.mount
 if [ -e "/etc/systemd/system/$IMAGES" ]; then
@@ -37,7 +38,7 @@ if [ -e "/etc/systemd/system/$IMAGES" ]; then
 		kvmd-helper-otgmsd-remount ro > /dev/null 2>&1 || true
 	fi
 fi
-rmdir /usr/share/kvmd/extras/mtp /etc/kvmd-mtp 2> /dev/null || true
+rmdir /etc/kvmd-mtp 2> /dev/null || true
 systemctl daemon-reload
 for func in $off; do
 	kvmd-otgconf --enable-function "$func" > /dev/null || echo "$func stays off until PiKVM starts again" >&2

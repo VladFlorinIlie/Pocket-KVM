@@ -75,10 +75,7 @@ prepare() {
 
 # For kvmd-mtp-web, and a sign that all is ready
 write_info() {
-	local max
-	max="$( (kvmd-otgconf -l 2>/dev/null || true) | sed -n 's/^# Endpoints used: [0-9]* of \([0-9]*\)$/\1/p')"
-	printf '{"version": 1, "endpoints": %s}\n' "${max:-9}" > "$RUN_DIR/info.json.new"
-	mv -f "$RUN_DIR/info.json.new" "$RUN_DIR/info.json"
+	kvmd-otgconf -l | kvmd-mtp-web --info > "$RUN_DIR/info.json.new" && mv -f "$RUN_DIR/info.json.new" "$RUN_DIR/info.json"
 }
 
 on() {
@@ -163,8 +160,12 @@ run() {
 		return 1
 	fi
 
+	# PiKVM's tools know its own devices by such a file
 	printf '{"function": "%s", "description": "Shared folder (MTP)", "endpoints": %d, "starter": ["otg", "devices", "mtp", "start"]}\n' "$FUNC" "$EPS" > "$META"
-	write_info
+	if ! write_info; then
+		cleanup
+		return 1
+	fi
 	if { [ "$START" = "yes" ] || [ -e /run/kvmd-mtp/plugged ]; } && [ -z "$stopping" ]; then
 		rm -f /run/kvmd-mtp/plugged
 		on || log "not plugged in. There may be no room on the USB port, see: kvmd-otgconf -l"

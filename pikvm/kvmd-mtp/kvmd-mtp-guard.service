@@ -1,0 +1,10 @@
+[Unit]
+Description=PiKVM - Takes the Pocket KVM add-on out if PiKVM doesn't start with it
+After=kvmd.service kvmd-nginx.service
+
+[Service]
+ExecStart=/usr/local/bin/kvmd-mtp-guard
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

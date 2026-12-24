@@ -639,7 +639,7 @@ class EndToEndTest {
         assertTrue("$notices", notices.any { "still writing" in it } && !to.exists())
     }
 
-    @Test fun `the shared folder is only for who is signed in, and never runs a page`() {
+    @Test fun `the shared folder is only for who is signed in, and never runs a page from it`() {
         share.listFiles()!!.forEach { it.deleteRecursively() }
         File(share, "page.html").writeText("<script>1</script>"); File(share, "index.html").writeText("<script>2</script>")
         fun ask(path: String, method: String = "GET", token: Boolean = true) = (java.net.URI("$address/$path").toURL().openConnection() as java.net.HttpURLConnection).apply {
@@ -651,12 +651,15 @@ class EndToEndTest {
             assertEquals("$m $p", 401, ask(p, m, false).responseCode)
         assertEquals(302, ask("mtp-share/", token = false).responseCode)
         assertEquals(setOf("page.html", "index.html"), share.list()!!.toSet())
-        for (p in listOf("mtp-api/files/page.html", "mtp-share/page.html")) ask(p).run {
+        ask("mtp-api/files/page.html").run {
             assertEquals(200, responseCode); assertEquals("nosniff", getHeaderField("X-Content-Type-Options"))
             assertTrue(contentType, contentType.startsWith("application/octet-stream"))
             assertTrue(getHeaderField("Content-Security-Policy").run { "sandbox" in this && "allow-scripts" !in this })
+            assertEquals("attachment", getHeaderField("Content-Disposition"))
         }
-        ask("mtp-share/").run { assertEquals(200, responseCode); inputStream.reader().readText().let { assertTrue(it, "page.html" in it && "<script" !in it) } }
+        // The page itself is always the add-on's own, see testing/test_page.py
+        ask("mtp-share/").run { assertEquals(200, responseCode); assertTrue(getHeaderField("Content-Security-Policy").startsWith("default-src 'none'; script-src 'self'")); assertTrue("<h1>Shared folder</h1>" in inputStream.reader().readText()) }
+        assertEquals("nothing of the folder is there", 404, ask("mtp-share/page.html").responseCode)
         for ((m, p) in listOf("PUT" to "mtp-share/evil", "DELETE" to "mtp-share/page.html", "DELETE" to "mtp-api/files/", "PUT" to "mtp-api/list", "GET" to "mtp-api/list?path=..", "GET" to "mtp-api/list?path=../../../../etc", "GET" to "mtp-api/list?path=%00", "GET" to "mtp-api/list?path=%ff", "PUT" to "mtp-api/files/%2e%2e/evil", "GET" to "mtp-api/files../info.json"))
             assertTrue("$m $p", ask(p, m).responseCode in 300..499)
         assertTrue(!File(run, "mtp/evil").exists() && share.isDirectory)

@@ -93,7 +93,7 @@ fun SharedPanel(kvm: Kvm, open: (Panel) -> Unit) {
     val port = known.port
     (problem ?: known.problem)?.let { Note("PiKVM doesn't answer: $it", color = Ink.warn) }
     if (port == null) {
-        Note(if (!known.asked) "Asking PiKVM …" else "This PiKVM has no shared folder, or its service isn't running. It needs a small add-on, which the guide shows how to put there.", color = if (known.asked) Ink.warn else Ink.soft)
+        Note(if (!known.asked) "Asking PiKVM …" else "This PiKVM doesn't have the add-on for it, or an update of PiKVM has turned it off. The guide shows how to install it.", color = if (known.asked) Ink.warn else Ink.soft)
         if (known.asked) Buttons { Act("Open the guide", Modifier.weight(1f)) { Desktop.browse(GUIDE) } }
         return
     }

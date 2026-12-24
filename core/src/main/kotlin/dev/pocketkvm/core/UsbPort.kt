@@ -76,5 +76,5 @@ class UsbControl(private val client: KvmClient, private val state: () -> KvmStat
         }
     }
 
-    companion object { const val NO_ADD_ON = "this PiKVM doesn't have the add-on for it, or its service isn't running" }
+    companion object { const val NO_ADD_ON = "this PiKVM doesn't have the add-on for it, or an update of PiKVM has turned it off" }
 }

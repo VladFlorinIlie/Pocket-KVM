@@ -20,8 +20,7 @@ for tool in setpriv unshare systemd-sysusers; do
 	command -v "$tool" > /dev/null || fail "$tool is missing. Is this PiKVM OS?"
 done
 command -v kvmd-otgconf > /dev/null || fail "kvmd-otgconf not found. Is this PiKVM OS, and is it up to date?"
-compgen -G "/run/kvmd/otg/*@meta.json" > /dev/null || fail "This PiKVM shows nothing on USB by itself. The shared folder needs one that does: V2, V3, V4, or a self-made one with type: otg"
-grep -q '"starter"' /run/kvmd/otg/*@meta.json || fail "This PiKVM OS is too old. Update it first: pikvm-update"
+others="$(kvmd-otgconf -l | python3 ./kvmd-mtp-web --switches)" || fail "This PiKVM shows nothing on USB by itself, or it isn't up to date. The shared folder needs a V2, V3, V4, or a self-made one with type: otg, and pikvm-update"
 id kvmd-nginx > /dev/null 2>&1 || fail "The user kvmd-nginx is missing. Is this PiKVM OS?"
 nginx -V 2>&1 | grep -q -- --with-http_dav_module || fail "This nginx can't take uploads (no http_dav_module)"
 modprobe usb_f_fs || fail "This kernel can't do it (no usb_f_fs module)"
@@ -65,14 +64,17 @@ finish() {
 trap finish EXIT
 rw
 
-systemctl stop kvmd-mtp.service 2> /dev/null || true
+systemctl stop kvmd-mtp-guard.service kvmd-mtp-button.path kvmd-mtp.service 2> /dev/null || true
+rm -rf /etc/kvmd-mtp/off # What the guard has moved aside comes anew
 
 install -Dm755 "bin/umtprd-$arch" /usr/local/bin/umtprd
 install -Dm755 kvmd-mtp-ctl /usr/local/bin/kvmd-mtp-ctl
 install -Dm755 kvmd-mtp-web /usr/local/bin/kvmd-mtp-web
+install -Dm755 kvmd-mtp-guard /usr/local/bin/kvmd-mtp-guard
 install -Dm755 uninstall.sh /usr/local/bin/kvmd-mtp-uninstall
-install -Dm644 kvmd-mtp.service /etc/systemd/system/kvmd-mtp.service
-install -Dm644 kvmd-mtp-web.service /etc/systemd/system/kvmd-mtp-web.service
+for unit in kvmd-mtp.service kvmd-mtp-web.service kvmd-mtp-guard.service kvmd-mtp-button.path kvmd-mtp-button.service; do
+	install -Dm644 "$unit" "/etc/systemd/system/$unit"
+done
 install -Dm644 sysusers.conf /etc/sysusers.d/kvmd-mtp.conf
 install -Dm644 tmpfiles.conf /etc/tmpfiles.d/kvmd-mtp.conf
 install -Dm644 umtprd.conf /etc/kvmd-mtp/umtprd.conf
@@ -85,18 +87,11 @@ systemd-tmpfiles --create /etc/tmpfiles.d/kvmd-mtp.conf
 
 install -Dm644 extras/manifest.yaml /usr/share/kvmd/extras/mtp/manifest.yaml
 install -Dm644 extras/nginx.ctx-server.conf /usr/share/kvmd/extras/mtp/nginx.ctx-server.conf
+install -Dm644 -t /usr/share/kvmd/extras/mtp/page extras/page/*
 nginx_works || fail "PiKVM's web server doesn't accept the shared folder"
 
 # Switches for the app, for the folder and for whatever else is on the USB port, because there may not be room for everything at once.
 # The first keyboard and mouse get none: with them off, nobody could turn them on again.
-others=""
-for meta in /run/kvmd/otg/*@meta.json; do
-	func="${meta##*/}"
-	func="${func%@meta.json}"
-	if [ -f "$meta" ] && [ "$func" != ffs.usb0 ] && ! grep -qE '"hid", *"(keyboard|mouse)"' "$meta"; then
-		others="$others $func"
-	fi
-done
 {
 	echo "# Made by kvmd-mtp: lets the Pocket KVM app turn on and off what is on PiKVM's USB port"
 	echo "kvmd:"
@@ -105,7 +100,7 @@ done
 	echo "            otgconf:"
 	echo "                type: otgconf"
 	echo "        scheme:"
-	for func in ffs.usb0 $others; do
+	for func in ffs.usb0 ${others//ffs.usb0/}; do
 		echo "            $func:"
 		echo "                driver: otgconf"
 		echo "                pin: $func"
@@ -144,9 +139,10 @@ make_images_folder() {
 
 systemctl daemon-reload
 make_images || images_say="couldn't be set up. Everything else works"
-systemctl enable kvmd-mtp.service kvmd-mtp-web.service
+systemctl enable kvmd-mtp.service kvmd-mtp-web.service kvmd-mtp-guard.service kvmd-mtp-button.path # Not the button itself, see there
 systemctl start kvmd-mtp.service || fail "The shared folder didn't start, see: journalctl -u kvmd-mtp -b"
-systemctl restart kvmd-mtp-web.service kvmd.service kvmd-nginx.service
+systemctl restart kvmd-mtp-web.service kvmd-mtp-button.path kvmd.service kvmd-nginx.service
+systemctl start kvmd-mtp-guard.service
 
 echo
 kvmd-otgconf -l

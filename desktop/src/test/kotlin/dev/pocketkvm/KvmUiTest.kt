@@ -592,7 +592,7 @@ class KvmUiTest {
 
     @Test fun `a PiKVM without the shared folder says so`() {
         open(Panel.SHARED) { share(false, null) }
-        rule.onNodeWithText("This PiKVM has no shared folder", substring = true).assertExists()
+        rule.onNodeWithText("This PiKVM doesn't have the add-on", substring = true).assertExists()
         tag("Open the guide").assertIsEnabled()
         tag("Show it to the remote computer").assertDoesNotExist()
         tag("Add files").assertDoesNotExist()

@@ -17,6 +17,8 @@ import contextlib
 import dataclasses
 import datetime
 import importlib.machinery
+import io
+import subprocess
 import json
 import os
 import sys
@@ -61,6 +63,7 @@ from kvmd.plugins.hid import BaseHid  # noqa: E402
 from kvmd.plugins.ugpio.noop import Plugin as NoopGpio  # noqa: E402
 from kvmd import env  # noqa: E402
 from kvmd.nbd.types import NbdImage, NbdState, NbdStateBinding, NbdStateDevice  # noqa: E402
+from kvmd.apps import otgconf  # noqa: E402
 from kvmd.plugins.msd.disabled import Plugin as NoMsd  # noqa: E402
 from kvmd.plugins.msd.otg import Plugin as OtgMsd, fs as msd_fs  # noqa: E402
 from kvmd.plugins.msd.otg.drive import Drive  # noqa: E402
@@ -289,8 +292,12 @@ def make_folder() -> None:
             json.dump({"function": func, "description": desc, "endpoints": eps, "starter": ["otg", "devices", "hid", "mouse_alt", "start"] if func == "hid.usb2" else ["otg", "devices"]}, file)
         if func not in ("ffs.usb0", "mass_storage.usb0"):
             os.symlink(f"{GADGET}/functions/{func}", f"{GADGET}/configs/c.1/{func}")
+    # The list comes from PiKVM's own tool, as on a real one
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        otgconf._GadgetControl(f"{RUN}/otg", "", 9, 0).list_functions()  # pylint: disable=protected-access
     with open(f"{RUN}/mtp/info.json", "w") as file:
-        json.dump({"version": 1, "endpoints": 9}, file)
+        subprocess.run([sys.executable, f"{os.path.dirname(__file__)}/../pikvm/kvmd-mtp/kvmd-mtp-web", "--info"], input=said.getvalue().encode(), stdout=file, check=True)
 
 
 def make_msd() -> OtgMsd:

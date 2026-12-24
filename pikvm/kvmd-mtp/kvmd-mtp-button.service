@@ -1,0 +1,12 @@
+# PiKVM's start page shows a button while the service behind it runs, so this one runs while the folder is plugged in.
+# It is never enabled: PiKVM would show the button all the time then, and also if there were no [Install] here.
+[Unit]
+Description=PiKVM - The shared folder is plugged in
+StartLimitIntervalSec=0
+
+[Service]
+DynamicUser=yes
+ExecStart=/bin/sh -c 'while [ -L /sys/kernel/config/usb_gadget/kvmd/configs/c.1/ffs.usb0 ]; do sleep 2; done'
+
+[Install]
+WantedBy=kvmd-mtp.service

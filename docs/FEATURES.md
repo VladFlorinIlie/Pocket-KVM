@@ -23,7 +23,7 @@ Checked control by control against the web interface of kvmd 4.246.
 | Wake-on-LAN, GPIO, laid out as on the server | Yes | Yes |
 | Drive: upload, by URL, remote images, download, remove, CD/flash, read-write, reset, partitions | Yes | Yes, plus dropping a file on the window, ordinary files as a USB stick, or a folder both computers use in turns |
 | Images in PiKVM's memory, if it is [set up for that](GUIDE-DESKTOP.md#keeping-the-exchange-in-pikvms-memory), by hand or with the add-on | Yes | Yes, also the file exchange |
-| A folder that both computers see at once, with [an add-on for PiKVM](GUIDE-DESKTOP.md#shared-folder) (experimental) | Download only, in the browser | Yes |
+| A folder that both computers see at once, with [an add-on for PiKVM](GUIDE-DESKTOP.md#shared-folder) (beta) | In the browser | Yes |
 | What is on PiKVM's USB port and the room for it, if PiKVM has the [add-on](../pikvm/kvmd-mtp/README.md) (beta) | Yes | Yes, plus a folder that both computers use at the same time |
 | Hiding the drive from the computer, if PiKVM is [set up for it](GUIDE-DESKTOP.md#hiding-the-drive) | Yes | Yes |
 | Macros: record, play, loop, upload, download | Yes, same file format, plus a library | Yes, same file format, plus a library |
