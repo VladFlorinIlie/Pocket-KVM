@@ -6,7 +6,7 @@
 Open source apps for controlling a computer through [PiKVM](https://pikvm.org), for Android, Windows and Linux. They do what
 PiKVM's web interface does: on a phone or tablet built for fingers, on a PC in a real window that gets every key.
 
-They talk only to your PiKVM. No account, no cloud, no ads, no analytics.
+They talk only to your PiKVM. No account, no cloud, no ads, no analytics. Nothing has to be installed or changed on PiKVM: install the app and log in.
 
 <p>
   <img src="docs/images/android-touchpad.png" width="24%" alt="Touchpad under the remote screen">
@@ -25,7 +25,7 @@ They talk only to your PiKVM. No account, no cloud, no ads, no analytics.
 - **Text**: paste into the computer, and copy text off its screen (OCR).
 - **Power**: ATX buttons and lights, Wake-on-LAN, GPIO.
 - **Virtual drive**: upload, download, mount from the network, CD or USB stick.
-- **Shared folder** (beta, Windows and Linux): one folder that both computers use at the same time. **USB port** shows what PiKVM has plugged in and the room for more. Both need a small [add-on on PiKVM](pikvm/kvmd-mtp/README.md), which also keeps the file exchange off the SD card.
+- **Shared folder** (beta, Windows and Linux): one folder that both computers use at the same time. **USB port** shows what PiKVM has plugged in and the room for more. Only these two need a small [add-on on PiKVM](pikvm/kvmd-mtp/README.md). It is optional: without it they aren't available, and everything else works the same.
 - **PiKVM Switch**: ports, EDIDs, colours.
 - **Also**: bigger or smaller buttons and text, shortcuts, macros that work in the web interface too, terminal, live log, health warnings.
 
@@ -42,7 +42,7 @@ The full list, next to the web interface, is in [docs/FEATURES.md](docs/FEATURES
 
 ## Install
 
-You need a PiKVM. Microphone and camera need it to be set up for [audio](https://docs.pikvm.org/audio/) and
+You need a PiKVM, as it is. Only microphone and camera need it to be set up for [audio](https://docs.pikvm.org/audio/) and
 [camera](https://docs.pikvm.org/camera/). Everything is under [Releases](../../releases).
 
 **Android 10 or newer:** download the `.apk`, open it on your device and allow the installation. Phones and tablets need

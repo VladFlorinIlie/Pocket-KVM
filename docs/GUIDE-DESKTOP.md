@@ -157,7 +157,9 @@ Your own images can go there as well, with **Virtual drive › Store on**.
 
 ### Shared folder
 
-This is in beta, and PiKVM needs a small add-on for it. The remote computer then sees a device with a folder, like a phone on a USB cable, and both
+**Optional, and in beta.** This needs a small add-on on PiKVM. Without it this menu and [USB port](#usb-port) aren't available, and everything else in the app works the same.
+
+With it, the remote computer sees a device with a folder, like a phone on a USB cable, and both
 computers use that folder **at the same time**. Only the file you copy is sent, so small files are quick, and nothing has to be ejected.
 
 | | File exchange | Shared folder |
@@ -184,6 +186,8 @@ Then turn on **App settings › Shared folder**.
 
 ### USB port
 
+**Optional.** This menu needs the same [add-on](../pikvm/kvmd-mtp/README.md) as the shared folder. Everything else in the app works without it.
+
 PiKVM shows the remote computer several devices over one USB cable, and that has room for only so many. The room is counted in slots:
 
 | | Slots |
@@ -208,7 +212,7 @@ again to get a switch for it.
 
 ### Hiding the drive
 
-An empty CD drive on the remote computer is normal: PiKVM always shows its drive, with or without an image. The app can stop and start it
+This is optional, too. An empty CD drive on the remote computer is normal: PiKVM always shows its drive, with or without an image. The app can stop and start it
 under **Virtual drive** once PiKVM has a switch for that. The [add-on](../pikvm/kvmd-mtp/README.md) makes one. Without it, in PiKVM's terminal, as root:
 
 ```

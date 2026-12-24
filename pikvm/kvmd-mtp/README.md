@@ -1,6 +1,9 @@
 # kvmd-mtp: the add-on for PiKVM
 
-Pocket KVM works without it. This add-on, in beta, prepares PiKVM for three things that it can't do by itself:
+**You don't need this to use Pocket KVM.** The apps work with PiKVM as it is; without the add-on only the features below aren't available, or have to be set up by hand. It can be removed at any time with
+`kvmd-mtp-uninstall`.
+
+The add-on, in beta, prepares PiKVM for three things that it can't do by itself:
 
 - **[Shared folder](../../docs/GUIDE-DESKTOP.md#shared-folder)** (desktop app): the computer behind PiKVM sees a phone-like device (MTP) with a folder in it. Both sides can use it at the
   same time, and nothing has to be installed on that computer.

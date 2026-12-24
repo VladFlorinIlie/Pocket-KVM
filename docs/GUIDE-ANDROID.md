@@ -105,6 +105,8 @@ in `/etc/fstab` and restart PiKVM, but look at `free -m` first. **Everything in 
 
 ### USB port
 
+**Optional.** This menu needs a small [add-on](../pikvm/kvmd-mtp/README.md) on PiKVM. Everything else in the app works without it.
+
 PiKVM shows the computer several devices over one USB cable, and that has room for only so many. The room is counted in slots:
 
 | | Slots |
@@ -130,7 +132,7 @@ again to get a switch for it.
 
 ### Hiding the drive
 
-An empty CD drive on the computer is normal: PiKVM always shows its drive, with or without an image. The app can stop and start it
+This is optional, too. An empty CD drive on the computer is normal: PiKVM always shows its drive, with or without an image. The app can stop and start it
 under **Virtual drive** once PiKVM has a switch for that. The [add-on](../pikvm/kvmd-mtp/README.md) makes one. Without it, in PiKVM's terminal, as root:
 
 ```
