@@ -39,7 +39,7 @@ fetch ustreamer "$USTREAMER_REF"
 if [ ! -x "$WORK/venv/bin/python" ]; then
     python3 -m venv "$WORK/venv"
     "$WORK/venv/bin/pip" -q install aiohttp aiofiles async-lru bcrypt passlib pyotp pyserial pyserial-asyncio pyudev \
-        evdev setproctitle psutil pygments pillow python-xlib zstandard ruamel.yaml pyyaml mako 'gpiod>=2.3' dbus-next
+        evdev setproctitle psutil pygments pillow python-xlib zstandard ruamel.yaml pyyaml mako 'gpiod>=2.3' dbus-next pyusb
 fi
 PY=$WORK/venv/bin/python
 
