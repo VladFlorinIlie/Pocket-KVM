@@ -50,6 +50,14 @@ class SharedFolderTest {
         assertEquals("a b/c+d&e%41", server.url("/").resolve(asked.single().substringAfter(' '))!!.queryParameter("path"))
     }
 
+    @Test fun `the order is always the same, whatever PiKVM sends first`() = runBlocking {
+        val names = listOf("A", "AB", "Ab", "a", "aB", "b").sortedWith(String.CASE_INSENSITIVE_ORDER.thenBy { it })
+        for (sent in listOf(names, names.reversed(), listOf("a", "Ab", "b", "aB", "A", "AB"))) {
+            answer = { MockResponse(body = sent.joinToString(",", """{"items": [""", """], "size": 1, "free": 1}""") { """{"name": "$it", "folder": false, "size": 1, "changed": 1}""" }) }
+            assertEquals(names, folder.list()!!.items.map { it.name })
+        }
+    }
+
     @Test fun `names go out so that they arrive as they are`() = runBlocking {
         answer = { MockResponse(code = 201) }
         folder.put(listOf("in here", "ș #1?%2F&+.txt"), 3, Instant.parse("2024-02-29T10:20:30.9Z"), { ByteArrayInputStream("abc".toByteArray()) }) {}

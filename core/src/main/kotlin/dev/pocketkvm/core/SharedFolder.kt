@@ -31,6 +31,8 @@ class SharedFolder(private val client: KvmClient) {
         const val SWITCH = "ffs.usb0"
         private const val FILES = "mtp-api/files/"
         private val HTTP_DATE = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'", java.util.Locale.US).withZone(ZoneOffset.UTC)
+        // Down to upper and lower case: PiKVM sends them in any order, and which one of "A" and "a" gets a number on Windows may not depend on that
+        private val ORDER = compareBy<SharedItem> { !it.folder }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.name }
 
         /** A name that every system can have, and that leads nowhere else. With [taken] it gets a number when that already has it. */
         fun safeName(name: String, taken: HashSet<String> = HashSet()): String = FatImage.unique(FatImage.allowed(name), taken)
@@ -61,7 +63,7 @@ class SharedFolder(private val client: KvmClient) {
 
     /** What is in a folder. Null also when that folder is gone. */
     suspend fun list(path: List<String> = emptyList()): SharedList? = ask<Listing>("mtp-api/list", "path" to path.joinToString("/"))?.run {
-        SharedList(items.map { e -> SharedItem(e.name, e.folder, e.size, e.changed?.let(Instant::ofEpochMilli)) }.sortedWith(compareBy<SharedItem> { !it.folder }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }), size, free)
+        SharedList(items.map { e -> SharedItem(e.name, e.folder, e.size, e.changed?.let(Instant::ofEpochMilli)) }.sortedWith(ORDER), size, free)
     }
 
     private fun url(path: List<String>, folder: Boolean = false): HttpUrl =

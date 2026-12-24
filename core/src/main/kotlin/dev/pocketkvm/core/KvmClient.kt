@@ -265,7 +265,23 @@ class KvmClient(val base: HttpUrl, pin: String? = null, builder: OkHttpClient.Bu
     suspend fun removeImage(name: String) = post("api/msd/remove", "image" to name)
     suspend fun resetDrive() = post("api/msd/reset")
 
+    /**
+     * PiKVM does one thing with its images at a time. It refuses an upload in the meantime by hanging up, which looks like a broken
+     * connection. That happens easily after cancelling one, because putting it away takes PiKVM a moment.
+     */
+    private suspend fun waitForStorage() {
+        for (i in 0..40) {
+            val busy = try {
+                KvmJson.parseToJsonElement(text(url("api/msd"))).jsonObject["result"]?.jsonObject?.get("busy")?.jsonPrimitive?.contentOrNull == "true"
+            } catch (_: IOException) { false } catch (_: IllegalArgumentException) { false } // Then the upload will show what is wrong
+            if (!busy) return
+            delay(250)
+        }
+        throw KvmException(409, "PiKVM is busy with another image. Try again when that is done")
+    }
+
     suspend fun uploadImage(name: String, size: Long, partition: String, open: () -> InputStream, progress: (Long) -> Unit) {
+        waitForStorage()
         val body = object : RequestBody() {
             override fun contentType() = "application/octet-stream".toMediaType()
             override fun contentLength() = size

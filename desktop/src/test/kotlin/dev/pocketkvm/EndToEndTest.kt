@@ -469,6 +469,27 @@ class EndToEndTest {
         eventually(5, "not deleted") { s.exchange.value.image == null }
     }
 
+    @Test fun `a stick waits while PiKVM is busy with another upload`() {
+        startExchange()
+        s.keepInMemory(false)
+        File(s.exchange.value.folder).apply { mkdirs() }.resolve("a.txt").writeText("here")
+        val u = java.net.URI(address!!)
+        java.net.Socket(u.host, u.port).use { other ->
+            other.getOutputStream().apply {
+                write("POST /api/msd/write?image=other.img&remove_incomplete=1 HTTP/1.1\r\nHost: ${u.host}\r\nCookie: auth_token=${s.client.cookies.token}\r\nContent-Type: application/octet-stream\r\nContent-Length: 50000000\r\n\r\n".toByteArray())
+                write(ByteArray(3_000_000)); flush()
+            }
+            eventually(5, "the other upload didn't start") { s.state.value.msd!!.busy }
+            s.give()
+            Thread.sleep(2000)
+            assertTrue("it can't be there yet: ${s.exchange.value} ${s.transfer.value} $notices", s.exchange.value.turn == Turn.HERE && s.transfer.value != null)
+        }
+        turn(Turn.THERE, "given once the other one ended")
+        s.request("Unplug") { setDriveConnected(false) }
+        s.deleteExchange()
+        eventually(12, "not deleted") { s.exchange.value.image == null }
+    }
+
     @Test fun `the virtual drive stops and starts`() {
         fun now() = s.state.value.run { msd?.online to driveSwitch?.run { state && !busy } }
         eventually(5, "no switch: ${now()}") { now() == (true to true) }
@@ -605,7 +626,7 @@ class EndToEndTest {
     }
 
     @Test fun `a file that is still being written is not taken`() {
-        val f = File(share, "growing.log").apply { writeText("start") }
+        val f = File(share, "growing.log").apply { writeBytes(ByteArray(40_000_000)) } // Big enough to grow while it is copied
         val on = java.util.concurrent.atomic.AtomicBoolean(true)
         val t = kotlin.concurrent.thread { while (on.get()) { f.appendText("x".repeat(200_000)); Thread.sleep(1) } }
         val to = File(tmp.root, "growing.log")

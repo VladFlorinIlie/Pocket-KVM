@@ -7,7 +7,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import dev.pocketkvm.core.Link
@@ -50,6 +50,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 /** The app with PiKVMs that have less, or other things, than a V4. testing/run-models.sh starts one after another. */
 @OptIn(ExperimentalTestApi::class)
 class ModelsTest {
+    // The older one runs what comes in from the network on other threads than the app does
     @get:Rule val rule = createComposeRule()
     @get:Rule val tmp = TemporaryFolder()
     private val address = System.getenv("KVMD_TEST_URL")
