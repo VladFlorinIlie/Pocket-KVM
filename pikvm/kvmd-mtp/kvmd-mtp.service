@@ -1,0 +1,22 @@
+[Unit]
+Description=PiKVM - Shared folder over USB (MTP)
+After=kvmd-otg.service
+Before=kvmd.service
+BindsTo=kvmd-otg.service
+PartOf=kvmd-otg.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=notify
+NotifyAccess=all
+ExecStart=/usr/local/bin/kvmd-mtp-ctl run
+ExecStopPost=/usr/local/bin/kvmd-mtp-ctl cleanup
+Restart=on-failure
+RestartSec=3
+KillMode=mixed
+TimeoutStartSec=60
+TimeoutStopSec=40
+
+[Install]
+WantedBy=multi-user.target

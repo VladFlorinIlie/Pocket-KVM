@@ -7,6 +7,8 @@
 - **Certificates.** One signed by a known authority is accepted. For any other, you see its SHA-256 fingerprint, and the app then accepts only that one for this PiKVM. A change stops the connection before your password is sent.
 - **Microphone and camera** turn on only when you ask for it, and you can see that they are on: a notification on Android, a red dot in the tray on a PC.
 
+- **The add-on for the shared folder** treats the computer behind PiKVM as a stranger. What it does about that is on [its own page](../pikvm/kvmd-mtp/README.md#how-it-works).
+
 ## On Android
 
 - **Passwords** and PiKVM's login token are encrypted with AES-GCM. The key is in Android's keystore and can't leave the device.

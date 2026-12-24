@@ -132,7 +132,7 @@ Changed a file here while the other computer has the stick? Eject it there and c
 ### Keeping the exchange in PiKVM's memory
 
 This is optional. PiKVM can keep images in its memory instead of on the SD card. That doesn't wear the card, and the card stays read-only, so a power cut
-can't damage it. In PiKVM's terminal, as root:
+can't damage it. The [add-on](../pikvm/kvmd-mtp/README.md) sets this up, so with that there is nothing to do. Without it, in PiKVM's terminal, as root:
 
 ```
 rw
@@ -155,10 +155,61 @@ stick, what was changed there is lost. Your folder isn't, and the menu tells you
 
 Your own images can go there as well, with **Virtual drive › Store on**.
 
+### Shared folder
+
+This is in beta, and PiKVM needs a small add-on for it. The remote computer then sees a device with a folder, like a phone on a USB cable, and both
+computers use that folder **at the same time**. Only the file you copy is sent, so small files are quick, and nothing has to be ejected.
+
+| | File exchange | Shared folder |
+|---|---|---|
+| Who can use it | One computer at a time | Both at once |
+| What is sent | The whole stick | Just the file |
+| Over there it is | A USB stick, programs open files on it | A device in the file manager. Copy files out of it before you open or change them |
+| On PiKVM | Works as it is | Needs the add-on |
+
+To set it up, take `kvmd-mtp.tar.gz` from the [releases](https://github.com/VladFlorinIlie/Pocket-KVM/releases) and follow [its own page](../pikvm/kvmd-mtp/README.md#installing). It also lists
+[everything it changes on PiKVM](../pikvm/kvmd-mtp/README.md#what-it-changes-on-pikvm).
+Then turn on **App settings › Shared folder**.
+
+1. The folder needs 3 free slots on [PiKVM's USB port](#usb-port). If there are fewer, the menu says so and leads there.
+2. Open **Shared folder** in the menu and click **Show it to the remote computer**. PiKVM reconnects its USB, so keyboard and mouse are away for a few
+   seconds, and so are PiKVM's microphone and camera on that computer. Better do it before you turn those on.
+3. Over there, open **Portable Storage** and in it **Shared**. On Windows it is in the file manager under **This PC**.
+4. Here, add files with the button, or drop files and folders on the window while the menu is open. The arrow saves something from the folder, the bin
+   deletes it on both sides.
+
+- **The files are in PiKVM's memory**, 256 MB at most (less on a PiKVM with little memory), and gone when PiKVM restarts. They stay when you stop sharing.
+- A file that the remote computer is still writing can be saved once it is complete.
+- On a phone, or anywhere with a browser, PiKVM's start page has **Shared folder** with a list to download from.
+
+### USB port
+
+PiKVM shows the remote computer several devices over one USB cable, and that has room for only so many. The room is counted in slots:
+
+| | Slots |
+|---|---|
+| Keyboard, absolute mouse, relative mouse | 1 each |
+| Virtual drive, microphone, camera | 2 each |
+| Microphone together with speakers | 3 |
+| Shared folder, network, serial port | 3 each, a plain serial port 2 |
+
+There are 9 on every PiKVM with USB emulation, from the V2 to the V4 Plus. The app doesn't take that for granted and asks PiKVM.
+
+**USB port** in the menu shows what is on, how many slots each takes, and how many are free. Turn off there what you don't need. What has a menu of its own, the
+virtual drive and the shared folder, is started and stopped in that menu.
+
+- **Keyboard and one mouse are always on.** Without them you couldn't undo anything from here.
+- **Every change reconnects PiKVM's USB.** Keyboard, mouse, microphone and camera are away on the remote computer for a few seconds.
+- **The app never turns off anything by itself**, and refuses what doesn't fit. PiKVM's own switches don't count, and with too much on it, the whole port would fail.
+- **It lasts until PiKVM restarts.** Then everything is as in PiKVM's configuration again.
+
+The menu appears once PiKVM has the [add-on](../pikvm/kvmd-mtp/README.md), also if you don't want the shared folder. If you add a device to PiKVM's configuration later, run the add-on's `install.sh`
+again to get a switch for it.
+
 ### Hiding the drive
 
 An empty CD drive on the remote computer is normal: PiKVM always shows its drive, with or without an image. The app can stop and start it
-under **Virtual drive** once PiKVM has a switch for that. In PiKVM's terminal, as root:
+under **Virtual drive** once PiKVM has a switch for that. The [add-on](../pikvm/kvmd-mtp/README.md) makes one. Without it, in PiKVM's terminal, as root:
 
 ```
 rw
@@ -208,6 +259,10 @@ To have it stopped after each start of PiKVM, add `otg: {devices: {msd: {start: 
 | Keys repeat or stick on a bad network | **Bad connection mode** under **Keyboard and mouse** |
 | The other computer shows a CD drive instead of a USB stick | Unplug it under **Virtual drive** and plug it in again. If that doesn't help, turn **USB cable plugged in** off and on under **Keyboard and mouse** |
 | "The virtual drive is offline" | It is turned off in PiKVM's configuration, see [Hiding the drive](#hiding-the-drive) |
+| "This PiKVM has no shared folder" | Install the add-on, see [Shared folder](#shared-folder). If it is there: `systemctl status kvmd-mtp kvmd-mtp-web` on PiKVM |
+| The remote computer doesn't show the shared folder | Stop sharing and start it again. Windows sometimes needs a moment for a new device |
+| "… needs 3 slots on PiKVM's USB port" | Turn something else off under [USB port](#usb-port) |
+| The remote computer has no PiKVM microphone, camera or relative mouse | See whether it is on under [USB port](#usb-port). After an update of PiKVM or a change in its configuration, it may not have had room when PiKVM started |
 | Keyboard and mouse do nothing | **Reset keyboard and mouse**, then check the USB cable |
 
 Settings are in `%APPDATA%\Pocket KVM`, on Linux in `~/.config/pocket-kvm`. Delete that folder to start from scratch.

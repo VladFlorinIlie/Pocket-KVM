@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.pocketkvm.core.Keys
 import dev.pocketkvm.core.KvmClient
+import dev.pocketkvm.core.isUnplugged
 import dev.pocketkvm.data.Here
 import dev.pocketkvm.data.KeyboardPlace
 import dev.pocketkvm.data.PointerLook
@@ -58,6 +59,7 @@ import dev.pocketkvm.ui.SliderRow
 import dev.pocketkvm.ui.SwitchRow
 import dev.pocketkvm.ui.Tone
 import dev.pocketkvm.ui.typeQuestion
+import dev.pocketkvm.ui.Panel
 
 private fun combo(vararg codes: String) = codes.toList()
 
@@ -170,7 +172,7 @@ fun TextPanel(kvm: Kvm, startOcr: () -> Unit) {
 }
 
 @Composable
-fun InputPanel(kvm: Kvm) {
+fun InputPanel(kvm: Kvm, open: (Panel) -> Unit) {
     val s by kvm.settings.collectAsState()
     val state by kvm.state.collectAsState()
     val muted by kvm.muted.collectAsState()
@@ -229,7 +231,10 @@ fun InputPanel(kvm: Kvm) {
             ChoiceRow("Keyboard", kb!!.available.map { it to (names[it] ?: it) }, kb.active, ready) { v -> kvm.request("Keyboard mode") { setHidParams(keyboard = v) } }
         }
         val ms = hid?.mouse?.outputs
-        if (!ms?.available.isNullOrEmpty()) {
+        if (state.isUnplugged(KvmClient.SECOND_MOUSE)) {
+            Note("Only the ${if (ms?.active == "usb_rel") "relative" else "absolute"} mouse is turned on.")
+            UsbPortButton(open)
+        } else if (!ms?.available.isNullOrEmpty()) {
             ChoiceRow("Mouse", ms!!.available.map { it to if (it == "usb") "Absolute" else names[it] ?: it }, ms.active, ready) { v -> kvm.request("Mouse mode") { setHidParams(mouse = v) } }
             Note("Absolute suits desktops. Relative is for BIOS screens and games that ignore an absolute mouse.")
         }

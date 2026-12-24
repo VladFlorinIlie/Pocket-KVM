@@ -1,0 +1,8 @@
+# Settings of the shared folder. After a change: systemctl restart kvmd-mtp
+# (a new size needs `systemctl stop kvmd-mtp; umount /run/kvmd-mtp; systemctl start kvmd-mtp`, which empties the folder)
+
+# It lives in PiKVM's memory and takes only what is in it
+SHARE_SIZE=256M
+
+# "yes" plugs it in whenever PiKVM starts. With "no" it waits until you start it in the app.
+START=no

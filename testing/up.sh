@@ -3,7 +3,7 @@
 #   testing/up.sh          start (downloads and builds what it needs the first time)
 #   testing/up.sh down     stop
 # KVMD_TEST_PORTS=4 adds a PiKVM Switch, KVMD_TEST_TOTP=<secret> two-factor sign-in, and KVMD_TEST_LIGHT=1 a small,
-# slow video for software emulators. What the app sends as microphone ends up in $RUN/mic.raw.
+# slow video for software emulators. KVMD_TEST_MODEL=v2-hdmiusb-rpi4 is another PiKVM, see kvmd's configs/kvmd/main. What the app sends as microphone ends up in $RUN/mic.raw.
 # Needs (Debian/Ubuntu): git python3-venv gcc make ffmpeg nginx-light janus janus-dev ttyd tesseract-ocr openssl
 #   libasound2-dev libspeexdsp-dev libopus-dev libglib2.0-dev libjansson-dev fonts-dejavu-core
 set -euo pipefail
@@ -23,7 +23,7 @@ down() {
 }
 if [ "${1:-}" = down ]; then down; exit 0; fi
 down
-mkdir -p "$WORK" "$RUN"/{override.d,tmp,janus}
+mkdir -p "$WORK" "$RUN"/{override.d,tmp,janus,mtp}
 
 fetch() { # A branch, tag or commit
     [ -d "$WORK/$1" ] && return
@@ -93,6 +93,10 @@ kvmd:
             led: {driver: demo, pin: 3, mode: input}
             __wol__: {driver: demo, pin: 4, mode: output, switch: false, pulse: {delay: 0.1, min_delay: 0.1}}
             mass_storage.usb0: {driver: otgconf, pin: mass_storage.usb0, mode: output, pulse: false}
+            ffs.usb0: {driver: otgconf, pin: ffs.usb0, mode: output, pulse: false}
+            hid.usb2: {driver: otgconf, pin: hid.usb2, mode: output, pulse: false}
+            uac2.usb0: {driver: otgconf, pin: uac2.usb0, mode: output, pulse: false}
+            uvc.usb0: {driver: otgconf, pin: uvc.usb0, mode: output, pulse: false}
         view:
             header: {title: Rack}
             table:
@@ -101,7 +105,15 @@ kvmd:
                 - ["#Door", led, "door|confirm|Open"]
 Y
 
+case "${KVMD_TEST_MODEL:-}" in
+    v0-* | v1-*) sed -i '/driver: otgconf\|type: otgconf/d' "$RUN/override.yaml" ;; # Nothing on USB, and kvmd doesn't start with such a switch
+    v2-* | v3-*) sed -i '/^ *\(hid.usb2\|uac2.usb0\|uvc.usb0\):/d' "$RUN/override.yaml" ;; # One mouse, nothing extra
+esac
+
 sed "s|@RUN@|$RUN|g" nginx.conf > "$RUN/nginx.conf"
+# The shared folder's own rules, with the folders of this test in place of PiKVM's
+sed "s|/run/kvmd-mtp/|$RUN/mtp/|g; s|/run/kvmd-mtp-web/|$RUN/mtp/|g; s|/etc/kvmd/nginx/|$WORK/kvmd/configs/nginx/|g" \
+    ../pikvm/kvmd-mtp/extras/nginx.ctx-server.conf > "$RUN/mtp-nginx.conf"
 echo 'general: { debug_level = 4, configs_folder = "'"$RUN/janus"'", plugins_folder = "'"$RUN/janus/plugins"'", transports_folder = "'"$(dirname "$(find /usr/lib -name libjanus_websockets.so | head -1)")"'" }
 nat: { ignore_mdns = true, full_trickle = true, nice_debug = false, ice_enforce_list = "'"${KVMD_TEST_ICE:-}"'" }
 media: { ipv6 = false, rtp_port_range = "20000-20200", no_media_timer = 0 }
@@ -118,10 +130,12 @@ mkdir -p "$RUN/janus/plugins" && cp "$PLUGIN" "$RUN/janus/plugins/"
 spawn() { local log=$1; shift; nohup "$@" > "$RUN/$log.log" 2>&1 & echo $! >> "$RUN/pids"; }
 spawn feeder "$WORK/feeder" "$RUN/desktop.h264" "$W" "$H" "$FPS"
 sleep 0.3
-KVMD_TEST_MIC=$RUN/mic.raw spawn janus janus -F "$RUN/janus"
+case "${KVMD_TEST_MODEL:-}" in *-hdmiusb-*) ;; *) KVMD_TEST_MIC=$RUN/mic.raw spawn janus janus -F "$RUN/janus" ;; esac # Useless without H.264
 spawn mjpeg "$PY" mjpeg.py "$RUN/desktop.jpg" 8189
 spawn ttyd ttyd -W -i 127.0.0.1 -p 8190 bash --norc
 spawn kvmd "$PY" kvmd_server.py "$WORK/kvmd" "$RUN" kvmd
+SHARE=$RUN/mtp/share INFO=$RUN/mtp/info.json METAS=$RUN/otg PROFILE=$RUN/sys/kernel/config/usb_gadget/kvmd/configs/c.1 \
+    spawn mtp-web "$PY" ../pikvm/kvmd-mtp/kvmd-mtp-web "$RUN/mtp/web.sock"
 spawn media "$PY" kvmd_server.py "$WORK/kvmd" "$RUN" media
 for _ in $(seq 60); do [ -S "$RUN/kvmd.sock" ] && [ -S "$RUN/media.sock" ] && break; sleep 0.25; done
 nginx -c "$RUN/nginx.conf" 2>/dev/null || nginx -c "$RUN/nginx.conf"

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.ToggleOn
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,6 +42,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pocketkvm.media.AudioRoute
 import dev.pocketkvm.data.VideoMode
+import dev.pocketkvm.core.folderSwitch
 import dev.pocketkvm.session.Kvm
 import dev.pocketkvm.ui.AppSettings
 import dev.pocketkvm.ui.Act
@@ -58,14 +60,15 @@ fun PanelBody(
     Panel.MENU -> MenuPanel(kvm, open, leave)
     Panel.SHORTCUTS -> ShortcutsPanel(kvm)
     Panel.TEXT -> TextPanel(kvm, startOcr)
-    Panel.SOUND -> SoundPanel(kvm, controls, route, selfView)
+    Panel.SOUND -> SoundPanel(kvm, controls, route, open, selfView)
     Panel.POWER -> PowerPanel(kvm)
-    Panel.DRIVE -> DrivePanel(kvm)
+    Panel.DRIVE -> DrivePanel(kvm, open)
+    Panel.USB -> UsbPanel(kvm, open)
     Panel.SWITCH -> SwitchPanel(kvm)
     Panel.GPIO -> GpioPanel(kvm)
     Panel.MACROS -> MacroPanel(kvm)
     Panel.VIDEO -> VideoPanel(kvm, hooks.screenshot)
-    Panel.INPUT -> InputPanel(kvm)
+    Panel.INPUT -> InputPanel(kvm, open)
     Panel.APP -> kvm.settings.collectAsStateWithLifecycle().value.let { AppSettings(it, hooks.lock, kvm::configure) }
     Panel.ABOUT -> AboutPanel(kvm)
     Panel.LOG, Panel.TERMINAL -> Note("Not available right now.")
@@ -111,6 +114,8 @@ private fun MenuPanel(kvm: Kvm, open: (Panel) -> Unit, leave: () -> Unit) {
             else -> "Empty"
         }, if (d.connected) Ink.on else Ink.soft) { open(Panel.DRIVE) }
     }
+    // Made by the add-on, which also counts what is on the port
+    if (s.folderSwitch != null) Item(Icons.Filled.Usb, "USB port", "What the computer sees, and the room for it") { open(Panel.USB) }
     Item(Icons.Filled.TextFields, "Text", if (s.ocr?.enabled == true) "Type text, copy text from the picture" else "Type text") { open(Panel.TEXT) }
     Item(Icons.Filled.KeyboardCommandKey, "Shortcuts", "Ctrl Alt Del, Alt Tab, SysRq") { open(Panel.SHORTCUTS) }
     Item(Icons.Filled.PlayCircle, "Macros", when {
@@ -140,7 +145,7 @@ private fun MenuPanel(kvm: Kvm, open: (Panel) -> Unit, leave: () -> Unit) {
 }
 
 @Composable
-private fun Item(icon: ImageVector, title: String, detail: String?, color: Color = Ink.soft, onClick: () -> Unit) {
+internal fun Item(icon: ImageVector, title: String, detail: String?, color: Color = Ink.soft, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),

@@ -24,7 +24,7 @@ android {
         targetSdk = 36
         // Release builds on GitHub pass these in, see .github/workflows/release.yml
         versionCode = providers.gradleProperty("appVersionCode").orNull?.toInt() ?: 1
-        versionName = providers.gradleProperty("appVersionName").orNull ?: "1.3.2"
+        versionName = providers.gradleProperty("appVersionName").orNull ?: "1.4.0"
     }
 
     signingConfigs {

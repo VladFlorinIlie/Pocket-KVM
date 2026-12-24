@@ -94,7 +94,7 @@ import dev.pocketkvm.ui.panels.rememberCallControls
 import kotlinx.coroutines.flow.MutableStateFlow
 
 enum class Panel(val title: String) {
-    MENU("Menu"), SHORTCUTS("Shortcuts"), TEXT("Text"), SOUND("Sound, microphone, camera"), POWER("Power"), DRIVE("Virtual drive"),
+    MENU("Menu"), SHORTCUTS("Shortcuts"), TEXT("Text"), SOUND("Sound, microphone, camera"), POWER("Power"), DRIVE("Virtual drive"), USB("USB port"),
     SWITCH("Switch"), GPIO("GPIO"), MACROS("Macros"), VIDEO("Video"), INPUT("Keyboard and mouse"), APP("App settings"), ABOUT("About this PiKVM"),
     LOG("Log"), TERMINAL("Terminal");
 

@@ -6,3 +6,7 @@ gradlew text eol=lf
 *.jpg binary
 *.ico binary
 *.jar binary
+# For PiKVM, also when they come from a Windows computer
+/pikvm/** text eol=lf
+# Has to stay exactly as it is
+*.patch -text

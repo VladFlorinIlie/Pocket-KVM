@@ -107,7 +107,7 @@ import dev.pocketkvm.system.AppAction
 import dev.pocketkvm.system.Clip
 
 enum class Panel(val title: String) {
-    MENU("Menu"), SHORTCUTS("Shortcuts"), TEXT("Text"), SOUND("Sound, microphone, camera"), POWER("Power"), DRIVE("Virtual drive"), EXCHANGE("File exchange"),
+    MENU("Menu"), SHORTCUTS("Shortcuts"), TEXT("Text"), SOUND("Sound, microphone, camera"), POWER("Power"), DRIVE("Virtual drive"), EXCHANGE("File exchange"), SHARED("Shared folder"), USB("USB port"),
     SWITCH("Switch"), GPIO("GPIO"), MACROS("Macros"), VIDEO("Video"), INPUT("Keyboard and mouse"), APP("App settings"), ABOUT("About this PiKVM"),
     LOG("Log"), TERMINAL("Terminal");
 
@@ -192,6 +192,12 @@ fun KvmScreen(
                 if (same.isEmpty() || kvm.exchange.value.turn != Turn.HERE) kvm.addToExchange(files)
                 else ask = Question("Replace ${same.singleOrNull() ?: "${same.size} items"}?", "Your exchange folder has ${if (same.size == 1) "it" else "them"} already.", "Replace") { kvm.addToExchange(files) }
             }
+            panel == Panel.SHARED -> {
+                val there = try { kvm.shared.view(kvm.sharedPath.value)?.items.orEmpty().map { it.name.lowercase() }.toSet() } catch (_: java.io.IOException) { emptySet() }
+                val same = files.map { dev.pocketkvm.core.SharedFolder.safeName(it.name) }.filter { it.lowercase() in there }
+                if (same.isEmpty()) kvm.addToShared(files)
+                else ask = Question("Replace ${same.singleOrNull() ?: "${same.size} items"}?", "The shared folder has ${if (same.size == 1) "it" else "them"} already. In a folder, only the files with the same names are replaced.", "Replace") { kvm.addToShared(files) }
+            }
             kvm.state.value.msd?.online == false -> { kvm.notice("The virtual drive is stopped"); open(Panel.DRIVE) }
             // A stick made earlier may be replaced while it is plugged in
             kvm.state.value.msd?.drive?.connected == true && !(kvm.settings.value.packFiles && !(one != null && looksLikeImage(one.name)) && Sticks.old(kvm.state.value.msd)?.plugged == true) -> { kvm.notice("Unplug the virtual drive first, then drop it again"); open(Panel.DRIVE) }
@@ -215,7 +221,7 @@ fun KvmScreen(
 
     val leds = state.hid?.keyboard?.leds ?: KeyboardLeds()
     val place = settings.keyboardPlace
-    val canUpload = state.msd?.enabled == true && link == Link.Online
+    val canUpload = (state.msd?.enabled == true || panel == Panel.SHARED) && link == Link.Online
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink.ground).dropFile(canUpload) { dropped = it }) {
         val tall = maxHeight >= 640.dp

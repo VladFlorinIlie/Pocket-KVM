@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton as Btn
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
@@ -449,7 +451,7 @@ class KvmUiTest {
     @Test fun `and started again`() {
         open(Panel.DRIVE) { withDriveSwitch(false) }
         tag("Start the drive").performScrollTo().performClick()
-        assertEquals(listOf("/api/gpio/switch?channel=mass_storage.usb0&state=1"), requests.toList())
+        assertEquals("after asking what else is on the port", listOf("/mtp-api/state", "/api/gpio/switch?channel=mass_storage.usb0&state=1"), requests.toList())
         rule.onNodeWithText("Images on PiKVM").assertDoesNotExist()
     }
 
@@ -565,6 +567,176 @@ class KvmUiTest {
             state.value = state.value.copy(msd = m.copy(drive = m.drive.copy(image = m.drive.image!!.copy(name = dev.pocketkvm.session.Exchange.NAME, inStorage = true), connected = true)))
         }
         rule.onNodeWithText("stick of the file exchange", substring = true).assertExists()
+    }
+
+    // ---- Shared folder ------------------------------------------------------------------------------------------
+
+    private fun FakeKvm.share(on: Boolean, p: dev.pocketkvm.core.UsbPort? = usbPort(folder = on)) { configure { it.copy(shared = true) }; port = p; withFolderSwitch(on) }
+
+    @Test fun `the shared folder is off until someone turns it on`() {
+        val kvm = open(Panel.MENU)
+        tag("Shared folder").assertDoesNotExist()
+        kvm.configure { it.copy(shared = true) }
+        rule.waitForIdle()
+        tag("Shared folder").performScrollTo().performClick()
+        rule.waitForIdle()
+        // The one in the menu says how it stands, the panel starts it
+        rule.onNodeWithText("Run the add-on's install.sh again", substring = true).assertExists()
+    }
+
+    @Test fun `a setting shows it`() {
+        val kvm = open(Panel.APP)
+        tag("Shared folder (beta)").performScrollTo().performClick()
+        assertTrue(kvm.settings.value.shared)
+    }
+
+    @Test fun `a PiKVM without the shared folder says so`() {
+        open(Panel.SHARED) { share(false, null) }
+        rule.onNodeWithText("This PiKVM has no shared folder", substring = true).assertExists()
+        tag("Open the guide").assertIsEnabled()
+        tag("Show it to the remote computer").assertDoesNotExist()
+        tag("Add files").assertDoesNotExist()
+    }
+
+    @Test fun `it starts at once when there is room`() {
+        val kvm = open(Panel.SHARED) { share(false, usbPort(media = false)) }
+        tag("Open USB port").assertDoesNotExist()
+        tag("Show it to the remote computer").performClick()
+        assertEquals(listOf("ffs.usb0 true"), kvm.calls)
+        kvm.usbBusy.value = true
+        rule.waitForIdle()
+        tag("Show it to the remote computer").assertIsNotEnabled()
+        kvm.usbBusy.value = false
+        kvm.share(true)
+        rule.waitForIdle()
+        tag("Stop sharing").performClick()
+        assertEquals(listOf("ffs.usb0 true", "ffs.usb0 false"), kvm.calls)
+    }
+
+    @Test fun `without room it leads to where that can be changed`() {
+        val kvm = open(Panel.SHARED) { share(false) }
+        rule.onNodeWithText("Shared folder needs 3 slots on PiKVM's USB port, and 2 are free.", substring = true).assertExists()
+        tag("Show it to the remote computer").assertIsNotEnabled()
+        tag("Open USB port").performClick()
+        rule.waitForIdle()
+        tag("7 of 9 slots in use").assertExists()
+        // And back, once something is off
+        row("Relative mouse").performScrollTo().performClick()
+        assertEquals(listOf("hid.usb2 false"), kvm.calls)
+        kvm.port = usbPort(mouse = false); kvm.withFolderSwitch(false); kvm.usbBusy.value = true; rule.waitForIdle(); kvm.usbBusy.value = false
+        rule.waitForIdle()
+        row("Shared folder").performScrollTo().performClick()
+        rule.waitForIdle()
+        tag("Show it to the remote computer").assertIsEnabled()
+    }
+
+    // ---- USB port -----------------------------------------------------------------------------------------------
+
+    @Test fun `the USB menu is there once PiKVM can do it`() {
+        val kvm = open(Panel.MENU)
+        tag("USB port").assertDoesNotExist()
+        kvm.withFolderSwitch(false)
+        rule.waitForIdle()
+        tag("USB port").performScrollTo().performClick()
+        tag("7 of 9 slots in use").assertExists()
+    }
+
+    private fun row(title: String) = rule.onNode(androidx.compose.ui.test.hasText(title) and androidx.compose.ui.test.hasText("slot", substring = true))
+
+    @Test fun `it shows what everything takes, and has switches for what has no menu of its own`() {
+        val kvm = open(Panel.USB) { share(false) }
+        rule.onNodeWithText("1 slot, for games and BIOS screens").assertExists()
+        rule.onAllNodesWithText("Always on").assertCountEquals(2)
+        row("Camera").performScrollTo().performClick()
+        assertEquals(listOf("uvc.usb0 false"), kvm.calls)
+        kvm.usbBusy.value = true
+        rule.waitForIdle()
+        row("Camera").assertIsNotEnabled()
+        rule.onNodeWithText("3 slots, off. Has its own menu").assertExists()
+        rule.onNodeWithText("2 slots, off. Has its own menu").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Images on PiKVM").assertExists()
+        assertEquals("a way there, not a switch", listOf("uvc.usb0 false"), kvm.calls)
+    }
+
+    @Test fun `the drive leads there too when there is no room`() {
+        open(Panel.DRIVE) { withDriveSwitch(false); port = usbPort(folder = true); withFolderSwitch(true) }
+        rule.onNodeWithText("Virtual drive needs 2 slots", substring = true).assertExists()
+        tag("Start the drive").assertIsNotEnabled()
+        tag("Open USB port").assertIsEnabled()
+    }
+
+    @Test fun `what is turned off there is not offered elsewhere`() {
+        fun FakeKvm.off(name: String) { val g = state.value.gpio!!; state.value = state.value.copy(gpio = g.copy(state = g.state.copy(outputs = g.state.outputs + (name to dev.pocketkvm.core.GpioChannel(online = true))))) }
+        val kvm = open(Panel.SOUND)
+        tag("Open USB port").assertDoesNotExist()
+        kvm.off("uac2.usb0"); kvm.off("uvc.usb0"); rule.waitForIdle()
+        rule.onNodeWithText("PiKVM's microphone is turned off", substring = true).assertExists()
+        rule.onNodeWithText("PiKVM's camera is turned off", substring = true).assertExists()
+        rule.onAllNodesWithText("Open USB port").assertCountEquals(2)
+        tag("Send my microphone").assertIsNotEnabled(); tag("Send my camera").assertIsNotEnabled()
+    }
+
+    @Test fun `no choice between mice when one is turned off`() {
+        val kvm = open(Panel.INPUT)
+        tag("Relative").assertExists()
+        val g = kvm.state.value.gpio!!
+        kvm.state.value = kvm.state.value.copy(gpio = g.copy(state = g.state.copy(outputs = g.state.outputs + ("hid.usb2" to dev.pocketkvm.core.GpioChannel(online = true)))))
+        rule.waitForIdle()
+        tag("Relative").assertDoesNotExist()
+        rule.onNodeWithText("Only the absolute mouse is turned on.").assertExists()
+        tag("Open USB port").performScrollTo().performClick()
+        rule.waitForIdle()
+        row("Relative mouse").assertExists()
+    }
+
+    @Test fun `without the add-on or a switch it says what to do`() {
+        val kvm = open(Panel.USB) { share(false); switches = emptySet() }
+        rule.onAllNodesWithText("run the add-on's install.sh again", substring = true).assertCountEquals(3)
+        kvm.port = null
+        rule.mainClock.advanceTimeBy(11_000)
+        rule.waitForIdle()
+        rule.onNodeWithText("This PiKVM doesn't have the add-on", substring = true).assertExists()
+    }
+
+    @Test fun `files are saved, deleted after a question, and added`() {
+        val kvm = open(Panel.SHARED) { share(true) }
+        icon("Save notes.txt").performScrollTo().performClick()
+        icon("Save screenshots").performScrollTo().performClick()
+        icon("Delete notes.txt").performScrollTo().performClick()
+        assertEquals(listOf("take notes.txt to notes.txt", "take screenshots to screenshots"), kvm.calls)
+        tag("Delete").performClick()
+        tag("screenshots").performScrollTo().performClick()
+        rule.waitForIdle()
+        tag("one.png").assertExists(); tag("notes.txt").assertDoesNotExist()
+        tag("Add files").performScrollTo().performClick()
+        tag("Back").performScrollTo().performClick()
+        rule.waitForIdle()
+        tag("notes.txt").assertExists()
+        assertEquals(listOf("delete notes.txt", "share ${notes.name} in screenshots"), kvm.calls.drop(2))
+    }
+
+    @Test fun `a folder that was deleted over there is left`() {
+        val kvm = open(Panel.SHARED) { share(true); sharedPath.value = listOf("screenshots") }
+        tag("one.png").assertExists()
+        kvm.folders = mapOf(emptyList<String>() to emptyList())
+        rule.mainClock.advanceTimeBy(4000)
+        rule.waitForIdle()
+        assertEquals(emptyList<String>(), kvm.sharedPath.value)
+        tag("Empty").assertExists()
+    }
+
+    @Test fun `a file that grows is still being written`() {
+        val kvm = open(Panel.SHARED) { share(true) }
+        icon("Save driver-setup.exe").assertIsEnabled()
+        kvm.folders = kvm.folders.mapValues { (_, l) -> l.map { if (it.name == "driver-setup.exe") it.copy(size = it.size + 1) else it } }
+        rule.mainClock.advanceTimeBy(1600)
+        rule.waitForIdle()
+        icon("Save driver-setup.exe").assertIsNotEnabled()
+        rule.onNodeWithText("still being written", substring = true).assertExists()
+        rule.mainClock.advanceTimeBy(1600)
+        rule.waitForIdle()
+        icon("Save driver-setup.exe").assertIsEnabled()
     }
 
     @Test fun `image can't be changed while plugged in`() {

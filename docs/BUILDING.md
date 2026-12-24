@@ -71,6 +71,10 @@ git tag release-1.2.0
 git push origin release-1.2.0
 ```
 
+With `beta`, `alpha` or `pre` in it, such as `release-1.4.0-beta`, GitHub shows it as a **pre-release**, and the latest release stays the latest. If it turns out
+fine, open it on GitHub, choose **Edit** and take away **Set as a pre-release**. If not, give the next one a new number: Windows refuses to install a different `1.4.0`
+over a `1.4.0`.
+
 It tests, builds and publishes the files with checksums. If one of them fails, nothing is published. The version comes
 from the numbers in the tag, and Android's internal version code from the number of commits.
 

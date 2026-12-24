@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pocketkvm.core.encoderHoldsBack
+import dev.pocketkvm.core.KvmClient
+import dev.pocketkvm.core.isUnplugged
 import dev.pocketkvm.data.VideoMode
 import dev.pocketkvm.media.AudioRoute
 import dev.pocketkvm.session.Kvm
@@ -42,6 +44,7 @@ import dev.pocketkvm.ui.PickRow
 import dev.pocketkvm.ui.Question
 import dev.pocketkvm.ui.SliderRow
 import dev.pocketkvm.ui.SwitchRow
+import dev.pocketkvm.ui.Panel
 
 /** Turns microphone and camera on, asking Android for permission first when needed. */
 class CallControls(private val kvm: Kvm, private val ask: (List<String>, () -> Unit) -> Unit) {
@@ -77,7 +80,7 @@ fun rememberCallControls(kvm: Kvm): CallControls {
 }
 
 @Composable
-fun SoundPanel(kvm: Kvm, controls: CallControls, route: AudioRoute?, selfView: @Composable (Modifier) -> Unit) {
+fun SoundPanel(kvm: Kvm, controls: CallControls, route: AudioRoute?, open: (Panel) -> Unit, selfView: @Composable (Modifier) -> Unit) {
     val s by kvm.settings.collectAsStateWithLifecycle()
     val m by kvm.media.collectAsStateWithLifecycle()
     val state by kvm.state.collectAsStateWithLifecycle()
@@ -88,6 +91,8 @@ fun SoundPanel(kvm: Kvm, controls: CallControls, route: AudioRoute?, selfView: @
         return
     }
     val f = m.features
+    val micOff = f?.mic != false && state.isUnplugged(KvmClient.MICROPHONE)
+    val cameraOff = f?.camera?.enabled != false && state.isUnplugged(KvmClient.CAMERA)
     Group("Sound from the computer") {
         if (f?.audio == false) Note("This PiKVM isn't set up to capture sound.")
         SwitchRow("Play sound", s.sound, f?.audio != false) { on -> kvm.configure { it.copy(sound = on) } }
@@ -98,7 +103,11 @@ fun SoundPanel(kvm: Kvm, controls: CallControls, route: AudioRoute?, selfView: @
     }
     Group("Microphone") {
         if (f?.mic == false) Note("The microphone isn't enabled on this PiKVM. See docs.pikvm.org/audio.")
-        SwitchRow("Send my microphone", s.mic, f?.mic != false, detail = "The computer sees it as a USB microphone", onChange = controls::mic)
+        if (micOff) {
+            Note("PiKVM's microphone is turned off, so the computer doesn't see one.", color = Ink.warn)
+            UsbPortButton(open)
+        }
+        SwitchRow("Send my microphone", s.mic, f?.mic != false && (s.mic || !micOff), detail = "The computer sees it as a USB microphone", onChange = controls::mic)
         if (s.mic) {
             Level(m.micLevel, Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(4.dp), "Microphone level")
             SwitchRow("Unprocessed microphone", s.micRaw, detail = "No noise reduction, echo cancelling or automatic volume. Better for music, with headphones.") { on -> kvm.configure { it.copy(micRaw = on) } }
@@ -111,7 +120,11 @@ fun SoundPanel(kvm: Kvm, controls: CallControls, route: AudioRoute?, selfView: @
     }
     Group("Camera") {
         if (f?.camera?.enabled == false) Note("The camera isn't enabled on this PiKVM. See docs.pikvm.org/camera.")
-        SwitchRow("Send my camera", s.camera, f?.camera?.enabled != false, detail = "The computer sees it as a USB webcam", onChange = controls::camera)
+        if (cameraOff) {
+            Note("PiKVM's camera is turned off, so the computer doesn't see one.", color = Ink.warn)
+            UsbPortButton(open)
+        }
+        SwitchRow("Send my camera", s.camera, f?.camera?.enabled != false && (s.camera || !cameraOff), detail = "The computer sees it as a USB webcam", onChange = controls::camera)
         if (s.camera && f?.camera?.enabled == true) {
             val req = m.cameraRequest
             Note(

@@ -10,6 +10,8 @@ import dev.pocketkvm.core.KvmJson
 import dev.pocketkvm.core.KvmState
 import dev.pocketkvm.core.Link
 import dev.pocketkvm.core.StateReducer
+import dev.pocketkvm.core.UsbFunction
+import dev.pocketkvm.core.UsbPort
 import dev.pocketkvm.core.parseDeviceUrl
 import dev.pocketkvm.data.Device
 import dev.pocketkvm.data.SavedMacro
@@ -62,6 +64,13 @@ class FakeKvm(ports: Int = 0, address: String = "https://pikvm.local") : Kvm {
     override fun atx(button: String) { calls += "atx $button" }
     override fun gpioSwitch(channel: String, on: Boolean) { calls += "gpio $channel=$on" }
     override fun gpioPulse(channel: String) { calls += "pulse $channel" }
+    override fun turnUsb(name: String, on: Boolean) { calls += "$name $on" }
+    override val usbBusy = MutableStateFlow(false)
+    var port: UsbPort? = usbPort()
+    override val usb = object : dev.pocketkvm.session.UsbLook {
+        override suspend fun port() = port
+        override fun canSwitch(f: UsbFunction) = !f.essential
+    }
     override fun recognize(left: Int, top: Int, right: Int, bottom: Int, onText: (String) -> Unit) { calls += "ocr $left,$top,$right,$bottom" }
     override fun upload(uri: Uri, partition: String) {}
     override fun uploadUrl(url: String, partition: String) { calls += "url $url" }
@@ -77,6 +86,20 @@ class FakeKvm(ports: Int = 0, address: String = "https://pikvm.local") : Kvm {
     override fun importMacro(uri: Uri) {}
     override fun exportMacro(uri: Uri) {}
     override fun clearMacro() {}
+}
+
+fun usbPort(drive: Boolean = false, folder: Boolean = false) = UsbPort(
+    listOf(
+        UsbFunction("hid.usb0", "Keyboard", 1, true), UsbFunction("hid.usb1", "Absolute Mouse", 1, true), UsbFunction("hid.usb2", "Relative Mouse", 1, !folder, secondMouse = true),
+        UsbFunction("mass_storage.usb0", "Mass Storage Drive", 2, drive), UsbFunction("uac2.usb0", "Microphone", 2, true), UsbFunction("uvc.usb0", "Camera", 2, true),
+        UsbFunction("ffs.usb0", "Shared folder (MTP)", 3, folder),
+    ), 9,
+)
+
+/** The switch that the add-on makes. */
+fun FakeKvm.withFolderSwitch() = state.update { s ->
+    val g = s.gpio!!
+    s.copy(gpio = g.copy(state = g.state.copy(outputs = g.state.outputs + ("ffs.usb0" to dev.pocketkvm.core.GpioChannel(online = true)))))
 }
 
 /** Captured from kvmd's own output, shortened. */

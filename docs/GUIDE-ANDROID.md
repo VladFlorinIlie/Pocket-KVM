@@ -82,7 +82,7 @@ Uploads continue in the background.
 ### Keeping images in PiKVM's memory
 
 This is optional. PiKVM can keep images in its memory instead of on the SD card. That doesn't wear the card, and the card stays read-only, so a power cut
-can't damage it. In PiKVM's terminal, as root:
+can't damage it. The [add-on](../pikvm/kvmd-mtp/README.md) sets this up, so with that there is nothing to do. Without it, in PiKVM's terminal, as root:
 
 ```
 rw
@@ -103,10 +103,35 @@ in `/etc/fstab` and restart PiKVM, but look at `free -m` first. **Everything in 
 
 `Pocket KVM exchange.img` in the list belongs to the file exchange of the app for Windows and Linux. Leave it alone while the other computer has it.
 
+### USB port
+
+PiKVM shows the computer several devices over one USB cable, and that has room for only so many. The room is counted in slots:
+
+| | Slots |
+|---|---|
+| Keyboard, absolute mouse, relative mouse | 1 each |
+| Virtual drive, microphone, camera | 2 each |
+| Microphone together with speakers | 3 |
+| Shared folder, network, serial port | 3 each, a plain serial port 2 |
+
+There are 9 on every PiKVM with USB emulation, from the V2 to the V4 Plus. The app doesn't take that for granted and asks PiKVM.
+
+**USB port** in the menu shows what is on, how many slots each takes, and how many are free. Turn off there what you don't need. The virtual
+drive has a menu of its own and is started and stopped there. The shared folder comes from the [app for Windows and Linux](GUIDE-DESKTOP.md#shared-folder). While it is on,
+it is listed here too, and can be turned off.
+
+- **Keyboard and one mouse are always on.** Without them you couldn't undo anything from here.
+- **Every change reconnects PiKVM's USB.** Keyboard, mouse, microphone and camera are away on the computer for a few seconds.
+- **The app never turns off anything by itself**, and refuses what doesn't fit. PiKVM's own switches don't count, and with too much on it, the whole port would fail.
+- **It lasts until PiKVM restarts.** Then everything is as in PiKVM's configuration again.
+
+The menu appears once PiKVM has the [add-on](../pikvm/kvmd-mtp/README.md). Installing it is explained on its page. If you add a device to PiKVM's configuration later, run the add-on's `install.sh`
+again to get a switch for it.
+
 ### Hiding the drive
 
 An empty CD drive on the computer is normal: PiKVM always shows its drive, with or without an image. The app can stop and start it
-under **Virtual drive** once PiKVM has a switch for that. In PiKVM's terminal, as root:
+under **Virtual drive** once PiKVM has a switch for that. The [add-on](../pikvm/kvmd-mtp/README.md) makes one. Without it, in PiKVM's terminal, as root:
 
 ```
 rw

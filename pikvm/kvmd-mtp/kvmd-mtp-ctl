@@ -1,0 +1,195 @@
+#!/bin/bash
+# kvmd-mtp-ctl - a shared folder that the computer behind PiKVM sees as a phone-like MTP device.
+# It becomes one more function of PiKVM's own USB gadget, next to keyboard, mouse and virtual drive.
+#
+#   run      - what kvmd-mtp.service runs: gets the folder ready, keeps the MTP program going, tidies up
+#   cleanup  - removes everything that `run` made, for when it was killed itself
+#   on, off  - plug the folder in or out, as the app and PiKVM's switch do
+#   status   - what is plugged in, and the room on PiKVM's USB port
+set -euo pipefail
+
+CONFIG="${CONFIG:-/etc/kvmd-mtp}"
+if [ -f "$CONFIG/env" ]; then
+	# shellcheck disable=SC1091
+	. "$CONFIG/env"
+fi
+SHARE_SIZE="${SHARE_SIZE:-256M}"
+START="${START:-no}"
+
+FUNC="ffs.usb0"
+EPS=3  # bulk-in, bulk-out, interrupt
+GADGET="/sys/kernel/config/usb_gadget/kvmd"
+FPATH="$GADGET/functions/$FUNC"
+PROFILE="$GADGET/configs/c.1"
+META_DIR="/run/kvmd/otg"
+META="$META_DIR/$FUNC@meta.json"
+FFS_DIR="/dev/ffs-mtp"
+RUN_DIR="/run/kvmd-mtp"
+WEB_USER="kvmd-nginx"
+MTP_USER="kvmd-mtp"  # The web server is in its group
+
+child=""
+stopping=""
+
+log() {
+	echo "kvmd-mtp: $*" >&2
+}
+
+is_linked() {
+	[ -L "$PROFILE/$FUNC" ]
+}
+
+is_alive() {
+	[ -n "$child" ] && kill -0 "$child" 2>/dev/null
+}
+
+prepare() {
+	local i
+	for ((i = 0; i < 300; i++)); do
+		[ -e "$GADGET/UDC" ] && [ -d "$META_DIR" ] && break
+		sleep 0.1
+	done
+	if [ ! -e "$GADGET/UDC" ]; then
+		log "PiKVM's USB gadget not found, is kvmd-otg running?"
+		return 1
+	fi
+	modprobe usb_f_fs 2>/dev/null || true
+
+	# In memory, so it doesn't wear the card. It survives restarts of this service, but not of PiKVM.
+	# Uploads arrive in tmp and are moved, so the computer never sees half a file.
+	mkdir -p "$RUN_DIR"
+	if ! mountpoint -q "$RUN_DIR"; then
+		mount -t tmpfs -o "size=$SHARE_SIZE,mode=0755,nodev,nosuid,noexec" kvmd-mtp "$RUN_DIR"
+	fi
+	install -d -m 2775 -o "$MTP_USER" -g "$MTP_USER" "$RUN_DIR/share"
+	install -d -m 2700 -o "$WEB_USER" -g "$MTP_USER" "$RUN_DIR/tmp"
+
+	# What an upload left behind that was cut off together with the web server
+	find "$RUN_DIR/tmp" -type f -mmin +60 -delete
+
+	mkdir -p "$FPATH" "$FFS_DIR"
+	if ! mountpoint -q "$FFS_DIR"; then
+		mount -t functionfs -o "no_disconnect=1,uid=$(id -u "$MTP_USER"),gid=$(id -g "$MTP_USER")" "${FUNC#ffs.}" "$FFS_DIR"
+	fi
+}
+
+# For kvmd-mtp-web, and a sign that all is ready
+write_info() {
+	local max
+	max="$( (kvmd-otgconf -l 2>/dev/null || true) | sed -n 's/^# Endpoints used: [0-9]* of \([0-9]*\)$/\1/p')"
+	printf '{"version": 1, "endpoints": %s}\n' "${max:-9}" > "$RUN_DIR/info.json.new"
+	mv -f "$RUN_DIR/info.json.new" "$RUN_DIR/info.json"
+}
+
+on() {
+	if is_linked; then
+		return 0
+	fi
+	if [ ! -e "$FFS_DIR/ep1" ]; then
+		log "the MTP program isn't ready, see: systemctl status kvmd-mtp"
+		return 1
+	fi
+	# It checks the room on the USB port first, and then does what PiKVM does for its own devices
+	kvmd-otgconf --enable-function "$FUNC" > /dev/null
+}
+
+off() {
+	if ! is_linked; then
+		return 0
+	fi
+	if kvmd-otgconf --disable-function "$FUNC" > /dev/null && ! is_linked; then
+		return 0
+	fi
+	log "kvmd-otgconf couldn't unplug $FUNC, doing it directly"
+	local udc
+	udc="$(cat "$GADGET/UDC")"
+	[ -n "$udc" ] || udc="$(find /sys/class/udc -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | head -n 1)"
+	echo > "$GADGET/UDC" 2>/dev/null || true
+	unlink "${PROFILE:?}/${FUNC:?}"
+	sleep 1
+	echo "$udc" > "$GADGET/UDC"
+}
+
+cleanup() {
+	local i
+	# So a restart ends with the folder plugged in again
+	if is_linked; then
+		touch /run/kvmd-mtp/plugged 2>/dev/null || true
+	fi
+	off || log "can't unplug $FUNC"
+	if is_alive; then
+		kill "$child" 2>/dev/null || true
+		for ((i = 0; i < 30; i++)); do
+			is_alive || break
+			sleep 0.1
+		done
+		kill -9 "$child" 2>/dev/null || true
+		wait "$child" 2>/dev/null || true
+	fi
+	child=""
+	rm -f "/run/kvmd/otg/${FUNC:?}@meta.json" /run/kvmd-mtp/info.json
+	{ exec 9>&-; } 2>/dev/null || true
+	if mountpoint -q "$FFS_DIR"; then
+		umount "$FFS_DIR" || umount -l "$FFS_DIR" || log "can't unmount $FFS_DIR"
+	fi
+	if [ -d "$FPATH" ] && ! is_linked; then
+		rmdir "$FPATH" || log "can't remove $FPATH"
+	fi
+}
+
+run() {
+	trap 'stopping=1' TERM INT
+	prepare
+
+	# As long as this is open, the kernel keeps the function alive when the MTP program ends unexpectedly.
+	# Otherwise the next reconnect would take the whole USB gadget down, keyboard and mouse included.
+	exec 9<>"$FFS_DIR/ep0"
+	# It reads whatever the other computer sends, so it gets no rights but to its folder and its own USB function, and no network
+	unshare --net setpriv --reuid "$MTP_USER" --regid "$MTP_USER" --clear-groups --no-new-privs --inh-caps=-all --bounding-set=-all \
+		umtprd -conf "$CONFIG/umtprd.conf" 9>&- &
+	child=$!
+
+	# These files appear once the program has described itself to the kernel. Plugging it in before that would fail for everything.
+	local i
+	for ((i = 0; i < 150; i++)); do
+		if [ -e "$FFS_DIR/ep3" ] || [ -n "$stopping" ] || ! is_alive; then
+			break
+		fi
+		sleep 0.1
+	done
+	if [ ! -e "$FFS_DIR/ep3" ] || ! is_alive; then
+		log "the MTP program didn't start"
+		cleanup
+		return 1
+	fi
+
+	printf '{"function": "%s", "description": "Shared folder (MTP)", "endpoints": %d, "starter": ["otg", "devices", "mtp", "start"]}\n' "$FUNC" "$EPS" > "$META"
+	write_info
+	if { [ "$START" = "yes" ] || [ -e /run/kvmd-mtp/plugged ]; } && [ -z "$stopping" ]; then
+		rm -f /run/kvmd-mtp/plugged
+		on || log "not plugged in. There may be no room on the USB port, see: kvmd-otgconf -l"
+	fi
+	if [ -n "${NOTIFY_SOCKET:-}" ]; then
+		systemd-notify --ready || true
+	fi
+	log "ready"
+
+	while [ -z "$stopping" ] && is_alive; do
+		wait "$child" || true
+	done
+	[ -n "$stopping" ] || log "the MTP program ended by itself"
+	cleanup
+	[ -n "$stopping" ]
+}
+
+case "${1:-}" in
+	run) run ;;
+	cleanup) cleanup ;;
+	on) on ;;
+	off) off ;;
+	status) kvmd-otgconf -l ;;
+	*)
+		echo "Usage: $0 {run|cleanup|on|off|status}" >&2
+		exit 2
+		;;
+esac

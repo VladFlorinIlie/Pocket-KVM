@@ -1,6 +1,7 @@
 # Tests, builds and publishes the apps when a tag containing "release" is pushed:
 #   release-1.2.0            everything
 #   android-release-1.2.0    only the Android app
+#   release-1.4.0-beta       a pre-release; "alpha" and "pre" do the same
 #   desktop-release-1.2.0    only the Windows and Linux versions; windows- or linux-release for just one
 # The Android app needs two repository secrets, see docs/BUILDING.md. Only people who can push tags can start this.
 name: Release
@@ -173,8 +174,29 @@ jobs:
           path: dist
           retention-days: 5
 
+  addon:
+    needs: version
+    if: ${{ !contains(github.ref_name, 'android') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the compilers for PiKVM's processors
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq gcc-arm-linux-gnueabihf gcc-aarch64-linux-gnu
+      - name: Build the add-on for PiKVM
+        run: bash pikvm/kvmd-mtp/umtprd/build.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: addon
+          path: dist
+          retention-days: 5
+
   publish:
-    needs: [android, windows, linux]
+    needs: [android, windows, linux, addon]
     # Some may have been left out by the tag, but none may have failed
     if: ${{ !cancelled() && !failure() && (needs.android.result == 'success' || needs.windows.result == 'success' || needs.linux.result == 'success') }}
     runs-on: ubuntu-24.04
@@ -195,5 +217,9 @@ jobs:
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Pocket KVM ${TAG}"
+            kind=()
+            case "$TAG" in
+              *beta* | *alpha* | *pre*) kind=(--prerelease --notes "For trying out what comes next. The latest release is the safer choice.") ;;
+            esac
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Pocket KVM ${TAG}" "${kind[@]}"
           fi

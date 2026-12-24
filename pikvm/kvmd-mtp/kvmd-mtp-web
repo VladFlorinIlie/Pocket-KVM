@@ -1,0 +1,118 @@
+#!/usr/bin/python3
+"""
+Tells the Pocket KVM app what is in the shared folder and on PiKVM's USB port. PiKVM's web server can do nearly all of it by itself,
+but its lists leave out names that start with a dot. It only reads, runs without rights of its own, and listens on a socket
+that just that web server can reach, behind PiKVM's login. Uploads, downloads and deleting are up to the web server.
+
+  GET /mtp-api/state         what is on the USB port, and the room in the folder
+  GET /mtp-api/list?path=a/b what is in a folder
+"""
+
+import http.server
+import json
+import os
+import socketserver
+import stat
+import sys
+import urllib.parse
+
+SHARE = os.environ.get("SHARE", "/run/kvmd-mtp/share")
+INFO = os.environ.get("INFO", "/run/kvmd-mtp/info.json")
+METAS = os.environ.get("METAS", "/run/kvmd/otg")
+PROFILE = os.environ.get("PROFILE", "/sys/kernel/config/usb_gadget/kvmd/configs/c.1")
+
+
+class Missing(Exception):
+    pass
+
+
+def get_room() -> dict:
+    fs = os.statvfs(SHARE)
+    return {"size": fs.f_blocks * fs.f_frsize, "free": fs.f_bavail * fs.f_frsize}
+
+
+def get_state() -> dict:
+    # kvmd-mtp.service writes this once everything is ready, and removes it when it stops
+    with open(INFO, encoding="utf-8") as file:
+        info = json.load(file)
+    functions = []
+    for name in sorted(os.listdir(METAS)):
+        if name.endswith("@meta.json"):
+            with open(os.path.join(METAS, name), encoding="utf-8") as file:
+                meta = json.load(file)
+            functions.append({
+                "name": meta["function"], "description": meta["description"], "slots": meta["endpoints"],
+                "plugged": os.path.lexists(os.path.join(PROFILE, meta["function"])),
+                "second_mouse": "mouse_alt" in meta["starter"],
+            })
+    return {"version": info["version"], "slots": info["endpoints"], "functions": functions, **get_room()}
+
+
+def get_list(path: str) -> dict:
+    here = SHARE
+    for part in filter(None, path.split("/")):
+        if part in (".", "..") or "\0" in part:
+            raise Missing()
+        here = os.path.join(here, part)
+        if not stat.S_ISDIR(os.lstat(here).st_mode):  # Links don't count as folders
+            raise Missing()
+    items = []
+    with os.scandir(here) as entries:
+        for entry in entries:
+            try:
+                entry.name.encode()
+                st = entry.stat(follow_symlinks=False)
+            except (UnicodeEncodeError, FileNotFoundError):  # The latter was deleted this very moment
+                continue
+            if stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode):
+                items.append({"name": entry.name, "folder": stat.S_ISDIR(st.st_mode), "size": st.st_size, "changed": st.st_mtime_ns // 1000000})
+    return {"items": items, **get_room()}
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    timeout = 30
+
+    def do_GET(self) -> None:  # pylint: disable=invalid-name
+        url = urllib.parse.urlsplit(self.path)
+        try:
+            if url.path == "/mtp-api/state":
+                answer = get_state()
+            elif url.path == "/mtp-api/list":
+                answer = get_list(urllib.parse.parse_qs(url.query, errors="strict").get("path", [""])[0])
+            else:
+                raise Missing()
+        except (Missing, FileNotFoundError, NotADirectoryError, UnicodeError):
+            self.send_error(404)
+            return
+        body = json.dumps(answer).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def address_string(self) -> str:
+        return "nginx"
+
+    def log_request(self, code: object = "-", size: object = "-") -> None:
+        pass
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+    request_queue_size = 32
+
+
+def main() -> None:
+    path = sys.argv[1]
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    os.umask(0o177)
+    with Server(path, Handler) as server:
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

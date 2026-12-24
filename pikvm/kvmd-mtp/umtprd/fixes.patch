@@ -1,0 +1,920 @@
+What pikvm/kvmd-mtp changes in uMTP-Responder (https://github.com/viveris/uMTP-Responder), under its own licence, GPL-3.0:
+
+- After USB was reconnected it could stay deaf until the next time. With FunctionFS the connection now begins and ends with the
+  events of the kernel, also when that has merged two of them, and the program goes on instead of starting over.
+- A copy that was cut off, or that found no room, left half a file behind and was reported as done.
+- A file that was replaced kept its old size, one that was gone again at once left an empty name, and one that came between
+  listing a folder and watching it was missed.
+- A request for a part of a file with a big length wrote outside its memory. Closing the session while files changed used memory
+  that was free already. Files were closed that had never been opened. Every property list leaked memory.
+- With a host that never reads events, as many Linux programs do, the first one stopped the thread that follows changes in the folder.
+  Its list was out of date from then on.
+- A folder couldn't be deleted when something in it was gone already.
+- When the host cancelled a copy, it got no answer and waited for a timeout.
+- Names with two dots in them, such as "notes..txt", were refused.
+
+diff --git a/src/fs_handles_db.c b/src/fs_handles_db.c
+index a5cd57d..da010fb 100644
+--- a/src/fs_handles_db.c
++++ b/src/fs_handles_db.c
+@@ -83,7 +83,7 @@ int fs_remove_tree( char *folder )
+ 						}
+ 						else
+ 						{
+-							if( remove(tmpstr) )
++							if( remove(tmpstr) && errno != ENOENT )
+ 								del_fail = 1;
+ 						}
+ 					}
+@@ -99,10 +99,10 @@ int fs_remove_tree( char *folder )
+ 
+ 		closedir(dir);
+ 
+-		if( remove(folder) )
++		if( remove(folder) && errno != ENOENT )
+ 			del_fail = 1;
+ 	}
+-	else
++	else if( errno != ENOENT )
+ 	{
+ 		del_fail = 1;
+ 	}
+@@ -260,12 +260,13 @@ void deinit_fs_db(fs_handles_db * fsh)
+ 						inotify_handler_rmwatch(fsh->mtp_ctx, node->entries[j]->watch_descriptor);
+ 					}
+ 
++					entry_close(fsh, node->entries[j]);
+ 				}
+ 				free(node->entries);
+ 			}
+-		}
+ 
+-		entry_close(fsh, fsh->entry_list);
++			free(fsh->hash_table_by_handle[i].entries);
++		}
+ 
+ 		// Free pool memory
+ 		fs_entry_pool_block *current = fsh->pool_head;
+@@ -327,6 +328,7 @@ fs_entry * alloc_entry(fs_handles_db * db, filefoundinfo *fileinfo, uint32_t par
+ 
+ 	entry->size = fileinfo->size;
+ 
++	entry->file_descriptor = -1;
+ 	entry->watch_descriptor = -1;
+ 
+ 	if (fileinfo->isdirectory)
+@@ -373,6 +375,7 @@ fs_entry * alloc_root_entry(fs_handles_db * db, uint32_t storage_id)
+ 	}
+ 
+ 	entry->size = 1;
++	entry->file_descriptor = -1;
+ 	entry->watch_descriptor = -1;
+ 	entry->flags = ENTRY_IS_DIR;
+ 
+@@ -724,7 +727,7 @@ int entry_open(fs_handles_db * db, fs_entry * entry, int flags, mode_t mode)
+ {
+ 	char * full_path;
+ 
+-	if (entry->file_descriptor > 0)
++	if (entry->file_descriptor != -1)
+ 		return entry->file_descriptor;
+ 
+ 	full_path = build_full_path(db,mtp_get_storage_root(db->mtp_ctx, entry->storage_id), entry);
+diff --git a/src/inotify.c b/src/inotify.c
+index f1b1752..be30940 100644
+--- a/src/inotify.c
++++ b/src/inotify.c
+@@ -67,7 +67,14 @@ static int get_file_info(mtp_ctx * ctx, const struct inotify_event *event, fs_en
+ 
+ 				if( !deleted )
+ 				{
+-					fs_entry_stat( tmp_path, fileinfo );
++					// Already gone again ?
++					if( !fs_entry_stat( tmp_path, fileinfo ) )
++					{
++						free( tmp_path );
++						free( path );
++
++						return 0;
++					}
+ 				}
+ 				else
+ 				{
+@@ -79,6 +86,7 @@ static int get_file_info(mtp_ctx * ctx, const struct inotify_event *event, fs_en
+ 				}
+ 
+ 				free( tmp_path );
++				free( path );
+ 
+ 				return 1;
+ 			}
+@@ -144,7 +152,7 @@ static void* inotify_thread(void* arg)
+ 				event = ( struct inotify_event * ) &inotify_buffer[ i ];
+ 
+ 				// Sanity check to prevent possible buffer overrun/overflow.
+-				if ( event->len && (i + (( sizeof (struct inotify_event) ) + event->len) < sizeof(inotify_buffer)) )
++				if ( event->len && (i + (( sizeof (struct inotify_event) ) + event->len) <= sizeof(inotify_buffer)) )
+ 				{
+ 					if ( ( event->mask & IN_CREATE ) || ( event->mask & IN_MOVED_TO ) )
+ 					{
+@@ -180,6 +188,15 @@ static void* inotify_thread(void* arg)
+ 										PRINT_DEBUG( "inotify_thread (IN_CREATE): Entry %s creation failure !", event->name );
+ 									}
+ 								}
++								else if( event->mask & IN_MOVED_TO )
++								{
++									// Another file took its place. Don't go on reading the old one.
++									entry_close( ctx->fs_db, old_entry );
++									old_entry->size = fileinfo.size;
++
++									handle[0] = old_entry->handle;
++									send_event_flag = 2;
++								}
+ 								else
+ 								{
+ 									PRINT_DEBUG( "inotify_thread (IN_CREATE): Entry %s already in the db ! (Handle 0x%.8X)", event->name, old_entry->handle );
+@@ -195,15 +212,15 @@ static void* inotify_thread(void* arg)
+ 								entry = entry->next;
+ 							}
+ 
+-							if ( pthread_mutex_unlock( &ctx->inotify_mutex ) )
++							if( send_event_flag )
+ 							{
+-								PRINT_ERROR( "inotify_thread - pthread_mutex_unlock failure !");
+-								return NULL;
++								mtp_push_event( ctx, send_event_flag == 2 ? MTP_EVENT_OBJECT_INFO_CHANGED : MTP_EVENT_OBJECT_ADDED, 1, (uint32_t *)&handle );
+ 							}
+ 
+-							if( send_event_flag )
++							if ( pthread_mutex_unlock( &ctx->inotify_mutex ) )
+ 							{
+-								mtp_push_event( ctx, MTP_EVENT_OBJECT_ADDED, 1, (uint32_t *)&handle );
++								PRINT_ERROR( "inotify_thread - pthread_mutex_unlock failure !");
++								return NULL;
+ 							}
+ 
+ 						}while(entry);
+@@ -255,15 +272,15 @@ static void* inotify_thread(void* arg)
+ 								entry = entry->next;
+ 							}
+ 
+-							if ( pthread_mutex_unlock( &ctx->inotify_mutex ) )
++							if( send_event_flag )
+ 							{
+-								PRINT_ERROR( "inotify_thread - pthread_mutex_unlock failure !");
+-								return NULL;
++								mtp_push_event( ctx, MTP_EVENT_OBJECT_INFO_CHANGED, 1, (uint32_t *)&handle );
+ 							}
+ 
+-							if( send_event_flag )
++							if ( pthread_mutex_unlock( &ctx->inotify_mutex ) )
+ 							{
+-								mtp_push_event( ctx, MTP_EVENT_OBJECT_INFO_CHANGED, 1, (uint32_t *)&handle );
++								PRINT_ERROR( "inotify_thread - pthread_mutex_unlock failure !");
++								return NULL;
+ 							}
+ 
+ 						}while(entry);
+@@ -313,15 +330,15 @@ static void* inotify_thread(void* arg)
+ 								entry = entry->next;
+ 							}
+ 
+-							if ( pthread_mutex_unlock( &ctx->inotify_mutex ) )
++							if( send_event_flag )
+ 							{
+-								PRINT_ERROR( "inotify_thread - pthread_mutex_unlock failure !");
+-								return NULL;
++								mtp_push_event( ctx, MTP_EVENT_OBJECT_REMOVED, 1, (uint32_t *)&handle );
+ 							}
+ 
+-							if( send_event_flag )
++							if ( pthread_mutex_unlock( &ctx->inotify_mutex ) )
+ 							{
+-								mtp_push_event( ctx, MTP_EVENT_OBJECT_REMOVED, 1, (uint32_t *)&handle );
++								PRINT_ERROR( "inotify_thread - pthread_mutex_unlock failure !");
++								return NULL;
+ 							}
+ 						}while(entry);
+ 					}
+diff --git a/src/mtp.c b/src/mtp.c
+index 569b65a..2b48eaa 100644
+--- a/src/mtp.c
++++ b/src/mtp.c
+@@ -961,22 +961,92 @@ uint32_t mtp_get_storage_flags(mtp_ctx * ctx, uint32_t storage_id)
+ 	return 0xFFFFFFFF;
+ }
+ 
+-int mtp_push_event(mtp_ctx * ctx, uint32_t event, int nbparams, uint32_t * parameters )
++// As many as the kernel keeps for inotify
++#define EVENT_QUEUE_SIZE 16384
++
++typedef struct _queued_event
+ {
++	fs_handles_db * fs_db; // Only to recognize the session. It may be gone.
++	uint32_t event;
++	uint32_t parameter;
++}queued_event;
++
++static queued_event event_queue[EVENT_QUEUE_SIZE];
++static unsigned int event_queue_first, event_queue_count;
++static int event_thread_started;
++static pthread_mutex_t event_queue_mutex = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t event_queue_filled = PTHREAD_COND_INITIALIZER;
++
++// Many hosts never read events, and then a write doesn't end before the connection does.
++// So this has a thread of its own, or the file system db wouldn't be up to date for them.
++static void * event_thread(void * arg)
++{
++	mtp_ctx * ctx = (mtp_ctx *)arg;
++	queued_event e;
+ 	unsigned char event_buffer[64];
+ 	int size;
++
++	for(;;)
++	{
++		pthread_mutex_lock( &event_queue_mutex );
++
++		while( !event_queue_count )
++			pthread_cond_wait( &event_queue_filled, &event_queue_mutex );
++
++		e = event_queue[event_queue_first];
++		event_queue_first = (event_queue_first + 1) % EVENT_QUEUE_SIZE;
++		event_queue_count--;
++
++		pthread_mutex_unlock( &event_queue_mutex );
++
++		// Nobody to tell anymore ? Then writing would wait for the next host.
++		size = 0;
++		pthread_mutex_lock( &ctx->inotify_mutex );
++		if( e.fs_db && e.fs_db == ctx->fs_db )
++			size = build_event_dataset( ctx, event_buffer, sizeof(event_buffer), e.event , ctx->session_id, 0x00000000, 1, &e.parameter);
++		pthread_mutex_unlock( &ctx->inotify_mutex );
++
++		if( size > 0 )
++			write_usb(ctx->usb_ctx,EP_DESCRIPTOR_INT_IN,event_buffer,size);
++	}
++
++	return NULL;
++}
++
++// To be called with the inotify mutex. Never waits for the host. Returns -1 when the event can't be sent.
++int mtp_push_event(mtp_ctx * ctx, uint32_t event, int nbparams, uint32_t * parameters )
++{
++	pthread_t thread;
++	queued_event * e;
+ 	int ret;
+ 
+-	size = build_event_dataset( ctx, event_buffer, sizeof(event_buffer), event , ctx->session_id, 0x00000000, nbparams, parameters);
+-	if(size < 0)
++	if( nbparams != 1 )
+ 		return -1;
+ 
+-	PRINT_DEBUG("mtp_push_event : Event packet buffer - %d Bytes :",size);
+-	PRINT_DEBUG_BUF(event_buffer, size);
++	ret = -1;
++
++	pthread_mutex_lock( &event_queue_mutex );
++
++	if( !event_thread_started && !pthread_create( &thread, NULL, event_thread, ctx ) )
++	{
++		pthread_detach( thread );
++		event_thread_started = 1;
++	}
++
++	if( event_thread_started && event_queue_count < EVENT_QUEUE_SIZE )
++	{
++		e = &event_queue[(event_queue_first + event_queue_count) % EVENT_QUEUE_SIZE];
++		e->fs_db = ctx->fs_db;
++		e->event = event;
++		e->parameter = parameters[0];
++		event_queue_count++;
++
++		pthread_cond_signal( &event_queue_filled );
+ 
+-	ret = write_usb(ctx->usb_ctx,EP_DESCRIPTOR_INT_IN,event_buffer,size);
++		ret = 0;
++	}
+ 
+-	PRINT_DEBUG("write_usb return: %d", ret );
++	pthread_mutex_unlock( &event_queue_mutex );
+ 
+ 	return ret;
+ }
+diff --git a/src/mtp_operations/mtp_op_closesession.c b/src/mtp_operations/mtp_op_closesession.c
+index ab39a14..edced36 100644
+--- a/src/mtp_operations/mtp_op_closesession.c
++++ b/src/mtp_operations/mtp_op_closesession.c
+@@ -40,9 +40,15 @@ uint32_t mtp_op_CloseSession(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, i
+ 	if(!ctx->fs_db)
+ 		return MTP_RESPONSE_SESSION_NOT_OPEN;
+ 
++	// The inotify thread may be using it
++	if( pthread_mutex_lock( &ctx->inotify_mutex ) )
++		return MTP_RESPONSE_GENERAL_ERROR;
++
+ 	deinit_fs_db(ctx->fs_db);
+ 
+ 	ctx->fs_db = 0;
+ 
++	pthread_mutex_unlock( &ctx->inotify_mutex );
++
+ 	return MTP_RESPONSE_OK;
+ }
+diff --git a/src/mtp_operations/mtp_op_getobjecthandles.c b/src/mtp_operations/mtp_op_getobjecthandles.c
+index 037e0e0..89ffb01 100644
+--- a/src/mtp_operations/mtp_op_getobjecthandles.c
++++ b/src/mtp_operations/mtp_op_getobjecthandles.c
+@@ -100,6 +100,15 @@ uint32_t mtp_op_GetObjectHandles(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hd
+ 
+ 	if( full_path )
+ 	{
++		// Before the scan, or what comes in between is missed.
++		if( entry )
++		{
++			if ( entry->flags & ENTRY_IS_DIR )
++			{
++				entry->watch_descriptor = inotify_handler_addwatch( ctx, full_path );
++			}
++		}
++
+ 		// Count the number of files...
+ 		ret = -1;
+ 
+@@ -113,6 +122,8 @@ uint32_t mtp_op_GetObjectHandles(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hd
+ 		{
+ 			PRINT_WARN("MTP_OPERATION_GET_OBJECT_HANDLES : FOLDER ACCESS ERROR !");
+ 
++			free(tmp_str);
++
+ 			pthread_mutex_unlock( &ctx->inotify_mutex );
+ 
+ 			return MTP_RESPONSE_ACCESS_DENIED;
+@@ -130,15 +141,6 @@ uint32_t mtp_op_GetObjectHandles(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hd
+ 		// Restart
+ 		init_search_handle(ctx->fs_db, parent_handle, storageid);
+ 
+-		// Register a watch point.
+-		if( entry )
+-		{
+-			if ( entry->flags & ENTRY_IS_DIR )
+-			{
+-				entry->watch_descriptor = inotify_handler_addwatch( ctx, full_path );
+-			}
+-		}
+-
+ 		if (tmp_str)
+ 			free(tmp_str);
+ 	}
+diff --git a/src/mtp_operations/mtp_op_getpartialobject.c b/src/mtp_operations/mtp_op_getpartialobject.c
+index b7f8b0f..c742a10 100644
+--- a/src/mtp_operations/mtp_op_getpartialobject.c
++++ b/src/mtp_operations/mtp_op_getpartialobject.c
+@@ -45,7 +45,7 @@ uint32_t mtp_op_GetPartialObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hd
+ 	fs_entry * entry;
+ 	mtp_size actualsize;
+ 	mtp_offset offset;
+-	int maxsize;
++	mtp_size maxsize; // Up to 0xFFFFFFFF, which means all of it
+ 
+ 	if(!ctx->fs_db)
+ 		return MTP_RESPONSE_SESSION_NOT_OPEN;
+@@ -60,14 +60,14 @@ uint32_t mtp_op_GetPartialObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hd
+ 		offset = peek64(mtp_packet_hdr, sizeof(MTP_PACKET_HEADER) + 4, 8); // Get param 2 - Offset in bytes
+ 		maxsize = peek(mtp_packet_hdr, sizeof(MTP_PACKET_HEADER) + 12, 4); // Get param 3 - Max size in bytes
+ 		entry = get_entry_by_handle(ctx->fs_db, handle);
+-		PRINT_DEBUG("MTP_OPERATION_GET_PARTIAL_OBJECT_64 : handle 0x%.8X - Offset 0x%"SIZEHEX" - Maxsize 0x%.8X", handle,offset,maxsize);
++		PRINT_DEBUG("MTP_OPERATION_GET_PARTIAL_OBJECT_64 : handle 0x%.8X - Offset 0x%"SIZEHEX" - Maxsize 0x%"SIZEHEX, handle,offset,maxsize);
+ 	}
+ 	else
+ 	{
+ 		offset = peek(mtp_packet_hdr, sizeof(MTP_PACKET_HEADER) + 4, 4);   // Get param 2 - Offset in bytes
+ 		maxsize = peek(mtp_packet_hdr, sizeof(MTP_PACKET_HEADER) + 8, 4);  // Get param 3 - Max size in bytes
+ 		entry = get_entry_by_handle(ctx->fs_db, handle);
+-		PRINT_DEBUG("MTP_OPERATION_GET_PARTIAL_OBJECT : handle 0x%.8X - Offset 0x%"SIZEHEX" - Maxsize 0x%.8X", handle,offset,maxsize);
++		PRINT_DEBUG("MTP_OPERATION_GET_PARTIAL_OBJECT : handle 0x%.8X - Offset 0x%"SIZEHEX" - Maxsize 0x%"SIZEHEX, handle,offset,maxsize);
+ 	}
+ 
+ 	if( check_handle_access( ctx, entry, handle, 0, &response_code) )
+diff --git a/src/mtp_operations/mtp_op_opensession.c b/src/mtp_operations/mtp_op_opensession.c
+index 6180e2a..b894734 100644
+--- a/src/mtp_operations/mtp_op_opensession.c
++++ b/src/mtp_operations/mtp_op_opensession.c
+@@ -56,7 +56,13 @@ uint32_t mtp_op_OpenSession(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, in
+ 
+ 	ctx->session_id = id;
+ 
++	if( pthread_mutex_lock( &ctx->inotify_mutex ) )
++		return MTP_RESPONSE_GENERAL_ERROR;
++
+ 	ctx->fs_db = init_fs_db(ctx);
++
++	pthread_mutex_unlock( &ctx->inotify_mutex );
++
+ 	if( !ctx->fs_db )
+ 	{
+ 		PRINT_DEBUG("Open session - init fs db failure");
+diff --git a/src/mtp_operations/mtp_op_sendobject.c b/src/mtp_operations/mtp_op_sendobject.c
+index 5ba02f1..c08dda8 100644
+--- a/src/mtp_operations/mtp_op_sendobject.c
++++ b/src/mtp_operations/mtp_op_sendobject.c
+@@ -31,9 +31,11 @@
+ #include <fcntl.h>
+ #include <pthread.h>
+ #include <stdio.h>
++#include <stdlib.h>
+ #include <sys/stat.h>
+ 
+ #include "logs_out.h"
++#include "fs_handles_db.h"
+ 
+ #include "mtp.h"
+ #include "mtp_helpers.h"
+@@ -51,6 +53,8 @@ uint32_t mtp_op_SendObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int
+ 	int flags;
+ 	mode_t mode;
+ 	int sz;
++	int write_failed = 0;
++	char * path;
+ 
+ 	if(!ctx->fs_db)
+ 		return MTP_RESPONSE_SESSION_NOT_OPEN;
+@@ -95,6 +99,8 @@ uint32_t mtp_op_SendObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int
+ 						mode = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
+ 					}
+ 
++					// It may still be open for reading only
++					entry_close(ctx->fs_db, entry);
+ 					file = entry_open(ctx->fs_db, entry, flags, mode);
+ 
+ 					if( file != -1 )
+@@ -111,7 +117,7 @@ uint32_t mtp_op_SendObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int
+ 						{
+ 							if( write(file, tmp_ptr, sz) != sz)
+ 							{
+-								// TODO : Handle this error case properly
++								write_failed = 1;
+ 							}
+ 
+ 							ctx->SendObjInfoSize -= sz;
+@@ -134,9 +140,10 @@ uint32_t mtp_op_SendObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int
+ 
+ 							if( sz >= 0 )
+ 							{
+-								if( write(file, tmp_ptr, sz) != sz)
++								// Without room the rest still has to be read, or the host never gets the answer
++								if( !write_failed && write(file, tmp_ptr, sz) != sz)
+ 								{
+-									// TODO : Handle this error case properly
++									write_failed = 1;
+ 								}
+ 
+ 								ctx->SendObjInfoSize -= sz;
+@@ -148,8 +155,21 @@ uint32_t mtp_op_SendObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int
+ 						ctx->transferring_file_data = 0;
+ 
+ 						if( mtp_packet_hdr->code != MTP_OPERATION_SEND_PARTIAL_OBJECT )
++						{
+ 							entry_close(ctx->fs_db, entry);
+ 
++							// Half a file must not look like a whole one
++							if( write_failed || sz < 0 || ctx->cancel_req )
++							{
++								path = build_full_path(ctx->fs_db, mtp_get_storage_root(ctx, entry->storage_id), entry);
++								if( path )
++								{
++									unlink(path);
++									free(path);
++								}
++							}
++						}
++
+ 						if(ctx->cancel_req)
+ 						{
+ 							ctx->cancel_req = 0;
+@@ -159,7 +179,7 @@ uint32_t mtp_op_SendObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int
+ 							return MTP_RESPONSE_NO_RESPONSE;
+ 						}
+ 
+-						response_code = MTP_RESPONSE_OK;
++						response_code = write_failed ? MTP_RESPONSE_STORAGE_FULL : MTP_RESPONSE_OK;
+ 					}
+ 				}
+ 				else
+diff --git a/src/mtp_operations/mtp_op_truncateobject.c b/src/mtp_operations/mtp_op_truncateobject.c
+index 2ef22f6..3f82932 100644
+--- a/src/mtp_operations/mtp_op_truncateobject.c
++++ b/src/mtp_operations/mtp_op_truncateobject.c
+@@ -25,6 +25,8 @@
+ 
+ #include "buildconf.h"
+ 
++#include <stdlib.h>
++
+ #include <unistd.h>
+ #include <pthread.h>
+ #include <inttypes.h>
+@@ -78,6 +80,8 @@ uint32_t mtp_op_TruncateObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr,
+ 			{
+ 				response_code = posix_to_mtp_errcode(errno);
+ 			}
++
++			free(full_path);
+ 		}
+ 	}
+ 	else
+diff --git a/src/mtp_operations/mtp_ops_helpers.c b/src/mtp_operations/mtp_ops_helpers.c
+index 65e70c7..6b15b84 100644
+--- a/src/mtp_operations/mtp_ops_helpers.c
++++ b/src/mtp_operations/mtp_ops_helpers.c
+@@ -25,6 +25,8 @@
+ 
+ #include "buildconf.h"
+ 
++#include <errno.h>
++
+ #include <fcntl.h>
+ #include <inttypes.h>
+ #include <pthread.h>
+@@ -67,13 +69,13 @@ mtp_size send_file_data( mtp_ctx * ctx, fs_entry * entry,mtp_offset offset, mtp_
+ 
+ 	buf_index = -1;
+ 
+-	if( offset >= entry->size )
++	if( offset < 0 || maxsize < 0 || offset >= entry->size )
+ 	{
+ 		actualsize = 0;
+ 	}
+ 	else
+ 	{
+-		if( offset + maxsize > entry->size )
++		if( maxsize > entry->size - offset )
+ 			actualsize = entry->size - offset;
+ 		else
+ 			actualsize = maxsize;
+@@ -250,7 +252,7 @@ int delete_db_tree(mtp_ctx * ctx, fs_entry * entry, int depth)
+ 				path = build_full_path(ctx->fs_db, mtp_get_storage_root(ctx, entry_tmp->storage_id), entry_tmp);
+ 				if (path)
+ 				{
+-					if( remove(path) )
++					if( remove(path) && errno != ENOENT )
+ 						fcnt++;
+ 					else
+ 						entry_tmp->flags |= ENTRY_IS_DELETED;
+@@ -270,7 +272,7 @@ int delete_db_tree(mtp_ctx * ctx, fs_entry * entry, int depth)
+ 
+ int delete_tree(mtp_ctx * ctx,uint32_t handle)
+ {
+-	int ret,cnt;
++	int ret;
+ 	fs_entry * entry;
+ 
+ 	char * path;
+@@ -284,23 +286,18 @@ int delete_tree(mtp_ctx * ctx,uint32_t handle)
+ 		{
+ 			if(entry->flags & ENTRY_IS_DIR)
+ 			{
+-				// Remove all childs in the database
+-				cnt = delete_db_tree(ctx, entry, 0);
+-				if(!cnt)
++				// Remove all childs in the database. Some may be gone already, and new ones
++				// not in there yet, so what counts is whether the folder itself can go.
++				delete_db_tree(ctx, entry, 0);
++
++				ret = fs_remove_tree( path );
++				if( !ret )
+ 				{
+-					ret = fs_remove_tree( path );
+-					if( !ret )
+-					{
+-						entry->flags |= ENTRY_IS_DELETED;
+-						if( entry->watch_descriptor != -1 )
+-						{
+-							inotify_handler_rmwatch( ctx, entry->watch_descriptor );
+-							entry->watch_descriptor = -1;
+-						}
+-					}
+-					else
++					entry->flags |= ENTRY_IS_DELETED;
++					if( entry->watch_descriptor != -1 )
+ 					{
+-						ret = -1;
++						inotify_handler_rmwatch( ctx, entry->watch_descriptor );
++						entry->watch_descriptor = -1;
+ 					}
+ 				}
+ 				else
+@@ -311,6 +308,8 @@ int delete_tree(mtp_ctx * ctx,uint32_t handle)
+ 			else
+ 			{
+ 				ret = remove(path);
++				if( ret && errno == ENOENT )
++					ret = 0; // The other side was faster
+ 				if(!ret)
+ 				{
+ 					entry->flags |= ENTRY_IS_DELETED;
+diff --git a/src/mtp_properties.c b/src/mtp_properties.c
+index e6d60dd..3ff03ff 100644
+--- a/src/mtp_properties.c
++++ b/src/mtp_properties.c
+@@ -854,14 +854,11 @@ int build_objectproplist_dataset(mtp_ctx * ctx, void * buffer, int maxsize,fs_en
+ 	if(path)
+ 	{
+ 		ret = stat64(path, &entrystat);
++		free(path);
+ 	}
+ 
+ 	if(ret)
+-	{
+-		if(path)
+-			free(path);
+ 		return 0;
+-	}
+ 
+ 	/* update the file size infomation */
+ 	entry->size = entrystat.st_size;
+diff --git a/src/mtp_sanitize.c b/src/mtp_sanitize.c
+index d41571b..786ed48 100644
+--- a/src/mtp_sanitize.c
++++ b/src/mtp_sanitize.c
+@@ -134,23 +134,15 @@ int sanitize_name(char *str, int max_len)
+ 	if (!str)
+ 		return -1;
+ 
+-	/* ---- Step 1: reject path traversal sequences ------------------- */
+-	/*
+-	 * We check for ".." anywhere in the component.  A legitimate file
+-	 * name component should never contain ".." — if one does it is either
+-	 * an attack or a mistake, so we treat it as an error rather than
+-	 * silently stripping, forcing the caller to supply a clean name.
+-	 *
+-	 * Patterns caught: "..", "../", "..\\", "%2e%2e" is NOT decoded here
+-	 * (URL decoding must happen before calling this function).
+-	 */
+-	if (strstr(str, "..") != NULL)
+-		return -1;
+-
++	/*
++	 * Path separators are replaced below, so a name can't lead to another
++	 * folder. That leaves "." and "..", which end up empty and are rejected.
++	 * A name like "notes..txt" is harmless.
++	 */
+ 	if (!utf8_validate(str))
+ 		return -1;
+ 
+-	/* ---- Step 2: copy, replacing forbidden ASCII chars -------------- */
++	/* ---- Step 1: copy, replacing forbidden ASCII chars -------------- */
+ 	size_t wi = 0;   /* write index into dst */
+ 
+ 	for (size_t ri = 0; str[ri] != '\0'; ri++)
+@@ -188,7 +180,7 @@ int sanitize_name(char *str, int max_len)
+ 
+ 	str[wi] = '\0';
+ 
+-	/* ---- Step 3: strip leading spaces --------------------- */
++	/* ---- Step 2: strip leading spaces --------------------- */
+ 	/*
+ 	 *  Spaces at the start are almost always user error.  Strip them.
+ 	 *  keep possible leading '.' for hidden files.
+@@ -211,7 +203,7 @@ int sanitize_name(char *str, int max_len)
+ 		str[wi] = '\0';
+ 	}
+ 
+-	/* ---- Step 4: strip trailing dots and spaces -------------------- */
++	/* ---- Step 3: strip trailing dots and spaces -------------------- */
+ 
+ 	/*
+ 	 * Windows silently strips trailing dots and spaces, which can cause
+@@ -223,7 +215,7 @@ int sanitize_name(char *str, int max_len)
+ 	}
+ 	str[wi] = '\0';
+ 
+-	/* ---- Step 5: reject empty result ------------------------------- */
++	/* ---- Step 4: reject empty result ------------------------------- */
+ 	if (wi == 0)
+ 		return -1;
+ 
+diff --git a/src/umtprd.c b/src/umtprd.c
+index 1fbf104..8b85e11 100644
+--- a/src/umtprd.c
++++ b/src/umtprd.c
+@@ -54,6 +54,10 @@ mtp_ctx * mtp_context;
+ 
+ volatile sig_atomic_t shutdown_requested = 0;
+ 
++static void wakeup_signal_handler(int sig)
++{
++}
++
+ static void shutdown_signal_handler(int sig)
+ {
+ 	PRINT_MSG("Received shutdown signal %d, initiating graceful shutdown", sig);
+@@ -74,6 +78,11 @@ void* io_thread(void* arg)
+ 		ret = mtp_incoming_packet(mtp_context);
+ 		if(ret < 0)
+ 		{
++			// With FunctionFS this only means that the host is gone for now. handle_ffs_ep0
++			// must go on, since the kernel keeps using what it has set up.
++			if( mtp_context->usb_cfg.usb_functionfs_mode )
++				break;
++
+ 			ctx->stop = 1;
+ 		}
+ 	}
+@@ -130,11 +139,13 @@ static int main_thread(const char *conffile)
+ 
+ 		PRINT_MSG("uMTP Responder : Disconnected");
+ 
++		pthread_mutex_lock( &mtp_context->inotify_mutex );
+ 		if(mtp_context->fs_db)
+ 		{
+ 			deinit_fs_db(mtp_context->fs_db);
+ 			mtp_context->fs_db = 0;
+ 		}
++		pthread_mutex_unlock( &mtp_context->inotify_mutex );
+ 	}while(loop_continue && !shutdown_requested);
+ 
+ 	mtp_deinit_responder(mtp_context);
+@@ -235,6 +246,10 @@ int main(int argc, char *argv[])
+ 		sigaction(SIGTERM, &sa, NULL);
+ 		sigaction(SIGINT, &sa, NULL);
+ 
++		// Ends a read or write that waits for a host. Without a handler it would end the program.
++		sa.sa_handler = wakeup_signal_handler;
++		sigaction(SIGUSR1, &sa, NULL);
++
+ 		PRINT_DEBUG("starting main thread");
+ 		retcode = main_thread(conffile);
+ 		if( retcode )
+diff --git a/src/usb_gadget.c b/src/usb_gadget.c
+index 4558568..4013782 100644
+--- a/src/usb_gadget.c
++++ b/src/usb_gadget.c
+@@ -1,3 +1,4 @@
++#define _GNU_SOURCE // pthread_timedjoin_np
+ /*
+  * uMTP Responder
+  * Copyright (c) 2018 - 2026 Viveris Technologies
+@@ -45,6 +46,7 @@
+ #include <signal.h>
+ 
+ #include <errno.h>
++#include <time.h>
+ #ifdef CONFIG_USB_NON_BLOCKING_WRITE
+ #include <poll.h>
+ #endif
+@@ -520,6 +522,14 @@ static void handle_setup_request(usb_gadget * ctx, struct usb_ctrlrequest* setup
+ 				pthread_mutex_unlock( &mtp_context->cancel_mutex );
+ 			}
+ 
++			// Six bytes that say which transfer. Unread, the host waits for a timeout.
++			status = le16toh(setup->wLength);
++			if( status > (int)sizeof(buffer) )
++				status = sizeof(buffer);
++			if ( read (ctx->usb_device, buffer, status) < 0 )
++			{
++				PRINT_DEBUG("MTP_REQ_CANCEL : usb device read error !");
++			}
+ 
+ 			PRINT_DEBUG("MTP_REQ_CANCEL done !");
+ 
+@@ -741,6 +751,63 @@ end:
+ }
+ 
+ // Function FS mode handler
++// Ends what belongs to the current connection: the rx thread and the file system db.
++static void ffs_stop_session(usb_gadget * ctx)
++{
++	struct timespec limit;
++
++	if( !ctx->thread_not_started )
++	{
++		ctx->stop = 1;
++
++		// On a disabled endpoint a new read or write waits until the next connection.
++		// The signal ends that wait, and is repeated because it may come just before it.
++		do
++		{
++			// The thread itself may hold the mutex while it waits like that.
++			if( !pthread_mutex_trylock(&mtp_context->cancel_mutex) )
++			{
++				if(mtp_context->transferring_file_data)
++					mtp_context->cancel_req = 2;
++				pthread_mutex_unlock(&mtp_context->cancel_mutex);
++			}
++
++			pthread_kill(ctx->thread, SIGUSR1);
++
++			clock_gettime(CLOCK_REALTIME, &limit);
++			limit.tv_nsec += 20000000;
++			if( limit.tv_nsec >= 1000000000 )
++			{
++				limit.tv_nsec -= 1000000000;
++				limit.tv_sec++;
++			}
++		}while( pthread_timedjoin_np(ctx->thread, NULL, &limit) == ETIMEDOUT );
++
++		ctx->thread_not_started = 1;
++		mtp_context->cancel_req = 0;
++		mtp_context->transferring_file_data = 0;
++	}
++
++	// But don't close the endpoints !
++	ctx->stop = 0;
++
++	// Drop the file system db
++	if ( !pthread_mutex_lock( &mtp_context->inotify_mutex ) )
++	{
++		if(mtp_context->fs_db)
++			deinit_fs_db(mtp_context->fs_db);
++		mtp_context->fs_db = 0;
++		if ( pthread_mutex_unlock( &mtp_context->inotify_mutex ) )
++		{
++			PRINT_ERROR("ffs_stop_session : Mutex unlock error !");
++		}
++	}
++	else
++	{
++		PRINT_ERROR("ffs_stop_session : Mutex error !");
++	}
++}
++
+ int handle_ffs_ep0(usb_gadget * ctx)
+ {
+ 	struct timeval timeout;
+@@ -790,6 +857,9 @@ int handle_ffs_ep0(usb_gadget * ctx)
+ 
+ 		if (ret < 0)
+ 		{
++			if( errno == EINTR && !shutdown_requested )
++				continue;
++
+ 			PRINT_ERROR("handle_ffs_ep0 : Read error %d (%m)", ret);
+ 			goto end;
+ 		}
+@@ -805,6 +875,10 @@ int handle_ffs_ep0(usb_gadget * ctx)
+ 			case FUNCTIONFS_ENABLE:
+ 				PRINT_DEBUG("EP0 FFS ENABLE");
+ 
++				// The kernel drops an unread DISABLE event when ENABLE follows. So a thread
++				// that is still there belongs to the connection before this one.
++				ffs_stop_session(ctx);
++
+ 				if (ctx->ep_handles[EP_DESCRIPTOR_IN] <= 0)
+ 				{
+ 					status = init_eps(ctx,1);
+@@ -826,41 +900,7 @@ int handle_ffs_ep0(usb_gadget * ctx)
+ 				timeout.tv_sec = 0;
+ 				timeout.tv_usec = 0;
+ 
+-				// Stop the main rx thread.
+-				ctx->stop = 1;
+-				if( !ctx->thread_not_started )
+-				{
+-					if(mtp_context->transferring_file_data)
+-					{
+-						if(!pthread_mutex_lock(&mtp_context->cancel_mutex))
+-						{
+-							mtp_context->cancel_req = 2;
+-							pthread_kill(ctx->thread, SIGUSR1);
+-							pthread_mutex_unlock(&mtp_context->cancel_mutex);
+-						}
+-						usleep(1000);
+-					}
+-
+-					pthread_join(ctx->thread, NULL);
+-					ctx->thread_not_started = 1;
+-				}
+-				// But don't close the endpoints !
+-				ctx->stop = 0;
+-
+-				// Drop the file system db
+-				if ( !pthread_mutex_lock( &mtp_context->inotify_mutex ) )
+-				{
+-					deinit_fs_db(mtp_context->fs_db);
+-					mtp_context->fs_db = 0;
+-					if ( pthread_mutex_unlock( &mtp_context->inotify_mutex ) )
+-					{
+-						PRINT_ERROR("handle_ffs_ep0 : Mutex unlock error !");
+-					}
+-				}
+-				else
+-				{
+-					PRINT_ERROR("handle_ffs_ep0 : Mutex error !");
+-				}
++				ffs_stop_session(ctx);
+ 				break;
+ 			case FUNCTIONFS_SETUP:
+ 				PRINT_DEBUG("EP0 FFS SETUP");
+diff --git a/src/usbstring.c b/src/usbstring.c
+index 17f6ad0..d7db90d 100644
+--- a/src/usbstring.c
++++ b/src/usbstring.c
+@@ -249,7 +249,7 @@ int unicode2charstring(char * str, uint16_t * unicodestr, int maxstrsize)
+ 	return ret;
+ }
+ 
+-static int utf8_size(char c)
++static int utf8_size(unsigned char c)
+ {
+ 	int count = 0;
+ 

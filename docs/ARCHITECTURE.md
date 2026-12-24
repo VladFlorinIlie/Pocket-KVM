@@ -1,6 +1,6 @@
 # Architecture
 
-Three modules, all Kotlin:
+Three modules, all Kotlin, and an optional add-on for PiKVM itself in `pikvm`:
 
 - **`core`** is PiKVM's protocol, input handling, state and macros. It knows neither Android nor Windows, is used by both apps, and is tested on any computer, also against PiKVM's real server.
 - **`android`** is the Android app: screens (Jetpack Compose), video, sound, camera, storage, the service.
@@ -23,6 +23,7 @@ for fingers and Android's life cycle, the other for a mouse and several windows.
 | `core/VideoSockets` | The other two video streams |
 | `core/FatImage` | Makes a USB stick image out of files, while it is being uploaded |
 | `core/FatStick` | Reads such an image after another computer wrote to it. Trusts nothing in it |
+| `core/SharedFolder` | The folder that both computers see at once, and what fits on PiKVM's USB port. Its other half is in [`pikvm/kvmd-mtp`](../pikvm/kvmd-mtp/README.md) |
 
 - **Janus trickles.** PiKVM's addresses arrive after the offer, or before we have processed it, so early ones wait in a queue.
 - **A new offer for every change.** Turning the microphone on, or the computer opening the webcam, means reconnecting the media. The web interface does the same. Muting on a PC only silences the track.
@@ -72,6 +73,7 @@ Runs on Java 21, which the program brings along.
 | `Main` | The windows, the tray, notifications |
 | `App` | What outlives the window: stores, the connection, keyboard and mouse capture |
 | `session/ActiveSession` | One connection, implementing the `Kvm` interface that the screens see |
+| `session/Shared` | Copying whole folders into the shared folder and out of it |
 | `session/Sticks`, `Exchange` | Which image on PiKVM is the USB stick made of files, and whose turn it is in the file exchange |
 | `media/WebRtcPlayer` | Video, sound, microphone and camera over WebRTC |
 | `media/PicturePlayer` | Direct H.264 (decoded by FFmpeg) and MJPEG |
@@ -87,6 +89,9 @@ Runs on Java 21, which the program brings along.
 - **A grabbed mouse** is read directly from the device, so that nothing gets lost and Windows adds no acceleration of its own. The hidden pointer stays on one spot. Where that isn't possible, `HeldPointer` puts it back after each movement, which is why that spot keeps away from the edges. Under Wayland not even that works, so the app says so and leaves the mouse alone.
 - **PiKVM notices changes in its image storage a second late.** Until then a new image can't be read or deleted, and the name of a deleted one is still taken. `ActiveSession` waits for the list instead of for a fixed time.
 - **A computer looks at the kind of drive only when USB is connected.** So after a change between CD and stick, `KvmClient.plugDriveIn` takes PiKVM's USB cable out for a moment. What the computer saw last is forgotten with every new connection to PiKVM, which may have restarted, and when another app plugs in the other kind.
+- **Never too much on the USB port.** PiKVM's switches don't count, and when the kernel refuses, the whole port is off, keyboard included. So the app counts first, and if it is refused all the same, it takes the new device out again. `core/UsbControl` does both for both apps.
+- **One switch, one place.** What has a menu of its own is turned on and off only there. Other menus say what is missing and lead to it.
+- **No model is built in.** What a PiKVM can do and how much room it has comes from its own answers, so there are no lists of models to keep up to date. `testing/run-models.sh` checks that with one of each kind.
 - **Whose turn it is in the file exchange** comes from PiKVM's state, not from what the app did last, because the drive can be changed in other places too.
 - **What Windows calls must stay alive.** Java may clear away a callback that nothing in Java uses any more. `KeyboardHook` holds on to its own until the hook is gone.
 - **WebRTC picks sound devices by itself** while it starts, so ours are set after that.

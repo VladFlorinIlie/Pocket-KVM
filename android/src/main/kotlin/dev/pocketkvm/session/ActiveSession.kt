@@ -16,6 +16,8 @@ import dev.pocketkvm.core.MacroHost
 import dev.pocketkvm.core.MacroRecorder
 import dev.pocketkvm.core.MacroStep
 import dev.pocketkvm.core.Resolution
+import dev.pocketkvm.core.UsbControl
+import dev.pocketkvm.core.UsbFunction
 import dev.pocketkvm.core.parseDeviceUrl
 import dev.pocketkvm.core.play
 import dev.pocketkvm.core.unwrapped
@@ -262,6 +264,21 @@ class ActiveSession(
     override fun gpioPulse(channel: String) {
         launchReporting("GPIO") { client.gpioPulse(channel) }
         recorder?.add(MacroStep.GpioPulse(channel))
+    }
+
+    // ---- USB port -------------------------------------------------------------------------------------
+
+    private val usbControl = UsbControl(client) { state.value }
+    override val usb = object : UsbLook {
+        override suspend fun port() = usbControl.port()
+        override fun canSwitch(f: UsbFunction) = usbControl.canSwitch(f)
+    }
+    private val _usbBusy = MutableStateFlow(false)
+    override val usbBusy: StateFlow<Boolean> = _usbBusy
+
+    override fun turnUsb(name: String, on: Boolean) {
+        if (!_usbBusy.compareAndSet(false, true)) return
+        launchReporting("USB port") { try { usbControl.turn(name, on) } finally { _usbBusy.value = false } }
     }
 
     override fun recognize(left: Int, top: Int, right: Int, bottom: Int, onText: (String) -> Unit) {

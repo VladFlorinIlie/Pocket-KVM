@@ -10,6 +10,8 @@
 | Windows: the system's own functions, such as hook, hotkey, encryption, media libraries | `gradlew :desktop:test` | On Windows; skipped elsewhere |
 | Desktop: the finished program. Loads all machine code and opens the window | `scripts\check-program.ps1 <exe>`, on Linux `scripts/check-program.sh <program>` | The system it is for |
 | Both against PiKVM's real server code | `testing/run-integration.sh` | Linux, see below |
+| Desktop: with other models, from a V0 without virtual drive and H.264 to a V4 Plus | `testing/run-models.sh` | Linux, see below |
+| The add-on: random messages to its MTP program | `pikvm/kvmd-mtp/umtprd/fuzz.sh` | Linux, gcc |
 
 No phone, emulator or PiKVM is needed for any of these. The screenshots show every screen with made-up data and are only there to
 be looked at, so Git ignores them. Those in the README are copies in `docs/images`.
@@ -25,12 +27,13 @@ builds PiKVM's parts at a known version; set `KVMD_REF` and `USTREAMER_REF` to `
 
 `testing/run-integration.sh` tests `core` against it, which both apps use, and then the whole desktop app: colours in the picture,
 the tone in the computer's sound, a tone sent through the microphone and its silence when muted, the size and profile of every
-webcam frame, files, the virtual drive, the USB stick made of files, whole turns of the file exchange, the terminal, and that memory stays level. `testing/sound.sh` gives it a virtual loudspeaker and microphone.
+webcam frame, files, the virtual drive, the USB stick made of files, whole turns of the file exchange, the shared folder with the add-on's own rules for the web server, the terminal, and that memory stays level. `testing/sound.sh` gives it a virtual loudspeaker and microphone.
 
 | To | Do |
 |---|---|
 | See the input that arrived | `curl -u admin:admin http://localhost:8080/api/test/events` (`-X DELETE` clears it) |
 | Drop all connections | `curl -u admin:admin -X POST http://localhost:8080/api/test/drop` |
+| Get another model | `KVMD_TEST_MODEL=v2-hdmiusb-rpi4 testing/up.sh`, with the names in kvmd's `configs/kvmd/main` |
 | Get a PiKVM Switch | `KVMD_TEST_PORTS=4 testing/up.sh` |
 | Turn on two-factor login | `KVMD_TEST_TOTP=<secret> testing/up.sh` |
 | Go easy on a slow emulator | `KVMD_TEST_LIGHT=1 testing/up.sh` |
@@ -58,3 +61,5 @@ On a PC:
 5. Locking Windows and coming back
 6. An image as CD and then as USB stick, each time looking at what the other computer shows
 7. One turn of the file exchange with Windows on the other side: give, change a file there, eject, take back
+8. The shared folder with Windows on the other side: copy a file each way, stop and start it twice, and look at keyboard and mouse after each
+9. Everything under **USB port** off and on, and whether the other computer sees it go and come back

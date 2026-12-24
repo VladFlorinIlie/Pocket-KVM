@@ -88,6 +88,31 @@ class FakeKvm(ports: Int = 0, address: String = "https://pikvm.local") : Kvm {
     override fun keepInMemory(on: Boolean) { calls += if (on) "memory" else "card" }
     override fun deleteExchange() { calls += "delete stick" }
     override fun uploadUrl(url: String, partition: String) { calls += "url $url" }
+    /** Keyboard, two mice, microphone, camera and maybe the drive, on a port for nine. Null for a PiKVM without the folder. */
+    var port: dev.pocketkvm.core.UsbPort? = usbPort()
+    var folders = mapOf(emptyList<String>() to listOf(
+        dev.pocketkvm.core.SharedItem("screenshots", true), dev.pocketkvm.core.SharedItem("driver-setup.exe", false, 48_300_000, java.time.Instant.parse("2026-12-23T18:20:00Z")),
+        dev.pocketkvm.core.SharedItem("notes.txt", false, 812, java.time.Instant.parse("2026-12-23T18:24:00Z")),
+    ), listOf("screenshots") to listOf(dev.pocketkvm.core.SharedItem("one.png", false, 91_000)))
+    override val shared = object : dev.pocketkvm.session.SharedLook {
+        override suspend fun view(path: List<String>) = folders[path]?.let { dev.pocketkvm.core.SharedList(it, 256L shl 20, 207_000_000) }
+    }
+    override val sharedPath = MutableStateFlow(emptyList<String>())
+    override fun turnUsb(name: String, on: Boolean) { calls += "$name $on" }
+    override val usbBusy = MutableStateFlow(false)
+    var switches = setOf("hid.usb2", "mass_storage.usb0", "uac2.usb0", "uvc.usb0", "ffs.usb0")
+    override val usb = object : dev.pocketkvm.session.UsbLook {
+        override suspend fun port() = port
+        override fun canSwitch(f: dev.pocketkvm.core.UsbFunction) = f.name in switches
+    }
+    override fun addToShared(files: List<File>) { calls += "share ${files.joinToString { it.name }} in ${sharedPath.value.joinToString("/")}" }
+    override fun takeFromShared(item: dev.pocketkvm.core.SharedItem, to: File) { calls += "take ${item.name} to ${to.name}" }
+    override fun deleteFromShared(item: dev.pocketkvm.core.SharedItem) { calls += "delete ${item.name}" }
+    fun withFolderSwitch(on: Boolean) {
+        val g = state.value.gpio!!
+        state.value = state.value.copy(gpio = g.copy(state = g.state.copy(outputs = g.state.outputs + (dev.pocketkvm.core.SharedFolder.SWITCH to dev.pocketkvm.core.GpioChannel(online = true, state = on)))))
+    }
+
     override fun download(image: String, to: File) { calls += "download $image to ${to.name}" }
     override fun cancelTransfer() { calls += "cancel" }
     override fun record() { macros.update { it.copy(recording = true) } }
@@ -123,3 +148,13 @@ fun demoState(ports: Int = 0): KvmState {
     }
     return s
 }
+
+/** What PiKVM may have on its USB port. */
+fun usbPort(drive: Boolean = false, folder: Boolean = false, mouse: Boolean = true, media: Boolean = true) = dev.pocketkvm.core.UsbPort(
+    listOf(
+        dev.pocketkvm.core.UsbFunction("hid.usb0", "Keyboard", 1, true), dev.pocketkvm.core.UsbFunction("hid.usb1", "Absolute Mouse", 1, true),
+        dev.pocketkvm.core.UsbFunction("hid.usb2", "Relative Mouse", 1, mouse, secondMouse = true), dev.pocketkvm.core.UsbFunction("mass_storage.usb0", "Mass Storage Drive", 2, drive),
+        dev.pocketkvm.core.UsbFunction("uac2.usb0", "Microphone", 2, media), dev.pocketkvm.core.UsbFunction("uvc.usb0", "Camera", 2, media),
+        dev.pocketkvm.core.UsbFunction("ffs.usb0", "Shared folder (MTP)", 3, folder),
+    ), 9,
+)

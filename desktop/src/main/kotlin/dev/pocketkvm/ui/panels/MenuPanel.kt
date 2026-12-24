@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Cable
+import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.Info
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.ToggleOn
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.pocketkvm.core.folderSwitch
 import dev.pocketkvm.data.VideoMode
 import dev.pocketkvm.session.Kvm
 import dev.pocketkvm.session.Turn
@@ -59,15 +62,17 @@ fun PanelBody(
     Panel.MENU -> MenuPanel(kvm, open, leave)
     Panel.SHORTCUTS -> ShortcutsPanel(kvm)
     Panel.TEXT -> TextPanel(kvm, startOcr)
-    Panel.SOUND -> SoundPanel(kvm, selfView)
+    Panel.SOUND -> SoundPanel(kvm, open, selfView)
     Panel.POWER -> PowerPanel(kvm)
-    Panel.DRIVE -> DrivePanel(kvm)
+    Panel.DRIVE -> DrivePanel(kvm, open)
     Panel.EXCHANGE -> ExchangePanel(kvm, open)
+    Panel.SHARED -> SharedPanel(kvm, open)
+    Panel.USB -> UsbPanel(kvm, open)
     Panel.SWITCH -> SwitchPanel(kvm)
     Panel.GPIO -> GpioPanel(kvm)
     Panel.MACROS -> MacroPanel(kvm)
     Panel.VIDEO -> VideoPanel(kvm, view, hooks.fitWindow)
-    Panel.INPUT -> InputPanel(kvm)
+    Panel.INPUT -> InputPanel(kvm, open)
     Panel.APP -> kvm.settings.collectAsState().value.let { AppSettings(it, hooks.app, kvm::configure) }
     Panel.ABOUT -> AboutPanel(kvm)
     Panel.LOG, Panel.TERMINAL -> Note("Not available right now.")
@@ -116,6 +121,12 @@ private fun MenuPanel(kvm: Kvm, open: (Panel) -> Unit, leave: () -> Unit) {
             Item(Icons.Filled.FolderShared, "File exchange", x.summary(), when (x.turn) { Turn.THERE -> Ink.on; Turn.WAITING -> Ink.warn; Turn.HERE -> Ink.soft }) { open(Panel.EXCHANGE) }
         }
     }
+    if (set.shared) {
+        val on = s.folderSwitch?.state == true
+        Item(Icons.Filled.FolderCopy, "Shared folder", if (on) "The remote computer sees it" else "The remote computer doesn't see it", if (on) Ink.on else Ink.soft) { open(Panel.SHARED) }
+    }
+    // The add-on makes both
+    if (s.folderSwitch != null) Item(Icons.Filled.Usb, "USB port", "What the remote computer sees, and the room for it") { open(Panel.USB) }
     Item(Icons.Filled.TextFields, "Text", if (s.ocr?.enabled == true) "Type text, copy text from the picture" else "Type text") { open(Panel.TEXT) }
     Item(Icons.Filled.KeyboardCommandKey, "Shortcuts", "Ctrl Alt Del, Alt Tab, SysRq") { open(Panel.SHORTCUTS) }
     Item(Icons.Filled.PlayCircle, "Macros", when {
@@ -145,7 +156,7 @@ private fun MenuPanel(kvm: Kvm, open: (Panel) -> Unit, leave: () -> Unit) {
 }
 
 @Composable
-private fun Item(icon: ImageVector, title: String, detail: String?, color: Color = Ink.soft, onClick: () -> Unit) {
+internal fun Item(icon: ImageVector, title: String, detail: String?, color: Color = Ink.soft, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 46.dp).padding(horizontal = 16.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),

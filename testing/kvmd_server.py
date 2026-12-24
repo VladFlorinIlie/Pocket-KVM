@@ -17,6 +17,7 @@ import contextlib
 import dataclasses
 import datetime
 import importlib.machinery
+import json
 import os
 import sys
 import time
@@ -37,6 +38,7 @@ if sys.version_info < (3, 14):
     importlib.machinery.SourceFileLoader.source_to_code = _source_to_code
 # Only the real capture client needs this C module, and we replace that client.
 sys.modules.setdefault("ustreamer", types.ModuleType("ustreamer"))
+sys.modules.setdefault("spidev", types.ModuleType("spidev"))  # The same for the keyboard of a V1
 if "systemd" not in sys.modules:
     with contextlib.suppress(ImportError):
         import systemd.journal  # noqa
@@ -59,8 +61,13 @@ from kvmd.plugins.hid import BaseHid  # noqa: E402
 from kvmd.plugins.ugpio.noop import Plugin as NoopGpio  # noqa: E402
 from kvmd import env  # noqa: E402
 from kvmd.nbd.types import NbdImage, NbdState, NbdStateBinding, NbdStateDevice  # noqa: E402
+from kvmd.plugins.msd.disabled import Plugin as NoMsd  # noqa: E402
 from kvmd.plugins.msd.otg import Plugin as OtgMsd, fs as msd_fs  # noqa: E402
 from kvmd.plugins.msd.otg.drive import Drive  # noqa: E402
+
+# One of the names in kvmd's configs/kvmd/main: which PiKVM this is, what captures the picture, and its Raspberry Pi
+MODEL = os.environ.get("KVMD_TEST_MODEL") or "v4mini-hdmi-rpi4"
+(MODEL_NAME, MODEL_VIDEO, MODEL_BOARD) = MODEL.split("-")
 
 EVENTS: list = []
 KEYS = {v: k for (k, v) in WEB_TO_EVDEV.items()}
@@ -120,14 +127,15 @@ class FakeHid(Sub, BaseHid):
     async def get_state(self) -> dict:
         absolute = (self.mouse in ["usb", "usb_win98"])
         return {
-            "enabled": True, "online": True, "busy": False, "connected": self.connected,
+            "enabled": True, "online": True, "busy": False, "connected": self.connected if MODEL_NAME not in ("v0", "v1") else None,
             "keyboard": {
                 "online": self.connected, "leds": {"caps": self.caps, "scroll": False, "num": True},
-                "outputs": {"available": ["usb", "disabled"], "active": self.kbd},
+                "outputs": {"available": ["usb", "disabled"], "active": self.kbd} if MODEL_NAME not in ("v2", "v3") else {"available": [], "active": ""},
             },
             "mouse": {
                 "online": self.connected, "absolute": absolute,
-                "outputs": {"available": ["usb", "usb_win98", "usb_rel", "disabled"], "active": self.mouse},
+                # Only the V4s have two mice from the start
+                "outputs": {"available": ["usb", "usb_win98", "usb_rel", "disabled"], "active": self.mouse} if MODEL_NAME not in ("v2", "v3") else {"available": [], "active": ""},
             },
             **self._get_jiggler_state(),
         }
@@ -265,6 +273,26 @@ class FakeNbd:
             yield self.state
 
 
+def make_folder() -> None:
+    """What pikvm/kvmd-mtp leaves on a PiKVM whose USB port is full: the shared folder waits, everything else is plugged in."""
+    for path in ("otg", "mtp/share", "mtp/tmp"):
+        os.makedirs(f"{RUN}/{path}", exist_ok=True)
+    for (func, desc, eps) in (
+        ("hid.usb0", "Keyboard", 1), ("hid.usb1", "Absolute Mouse", 1), ("hid.usb2", "Relative Mouse", 1),
+        ("mass_storage.usb0", "Mass Storage Drive", 2), ("uac2.usb0", "Microphone", 2), ("uvc.usb0", "Camera", 2),
+        ("ffs.usb0", "Shared folder (MTP)", 3),
+    ):
+        if MODEL_NAME in ("v2", "v3") and func in ("hid.usb2", "uac2.usb0", "uvc.usb0"):
+            continue
+        os.makedirs(f"{GADGET}/functions/{func}", exist_ok=True)
+        with open(f"{RUN}/otg/{func}@meta.json", "w") as file:
+            json.dump({"function": func, "description": desc, "endpoints": eps, "starter": ["otg", "devices", "hid", "mouse_alt", "start"] if func == "hid.usb2" else ["otg", "devices"]}, file)
+        if func not in ("ffs.usb0", "mass_storage.usb0"):
+            os.symlink(f"{GADGET}/functions/{func}", f"{GADGET}/configs/c.1/{func}")
+    with open(f"{RUN}/mtp/info.json", "w") as file:
+        json.dump({"version": 1, "endpoints": 9}, file)
+
+
 def make_msd() -> OtgMsd:
     """PiKVM's own virtual drive. Of the kernel's half only what a file can't do by itself is added."""
     for path in (MSD, LUN, f"{RUN}/etc", f"{GADGET}/configs/c.1", f"{RUN}/sys/class/udc/test.usb"):
@@ -272,6 +300,7 @@ def make_msd() -> OtgMsd:
     os.symlink(f"{GADGET}/functions/mass_storage.usb0", f"{GADGET}/configs/c.1/mass_storage.usb0")
     with open(f"{GADGET}/UDC", "w") as file:
         file.write("test.usb\n")
+    make_folder()
     for (param, value) in {"file": "", "cdrom": "1", "ro": "1", "forced_eject": ""}.items():
         with open(f"{LUN}/{param}", "w") as file:
             file.write(value + "\n")
@@ -306,9 +335,23 @@ class FakeStreamer(Sub):
     def __init__(self) -> None:
         super().__init__()
         self.params = {"quality": 80, "desired_fps": 60, "h264_bitrate": 5000, "h264_gop": 30}
+        if MODEL_VIDEO == "hdmiusb":
+            self.params = {"desired_fps": 30, "resolution": "1920x1080"}
 
     async def get_state(self) -> dict:
         p = self.params
+        if MODEL_VIDEO == "hdmiusb":  # Cheap capture sticks send finished JPEGs, in sizes to choose from
+            return {
+                "features": {"quality": False, "resolution": True, "h264": False},
+                "limits": {"desired_fps": {"min": 0, "max": 70}, "available_resolutions": ["1920x1080", "1280x720", "640x480"]},
+                "params": dict(p), "applied": dict(p),
+                "streamer": {
+                    "encoder": {"type": "HW", "quality": 0}, "sinks": {},
+                    "source": {"resolution": {"width": 1280, "height": 720}, "online": True, "desired_fps": p["desired_fps"], "captured_fps": 30},
+                    "stream": {"queued_fps": 0, "clients": 0, "clients_stat": {}},
+                },
+                "snapshot": {"saved": None},
+            }
         return {
             "features": {"quality": True, "resolution": False, "h264": True},
             "limits": {
@@ -374,7 +417,7 @@ class FakeInfo(Sub):
                 "kernel": {"system": "Linux", "release": "6.12.61-rpi", "version": "#1 SMP PREEMPT", "machine": "aarch64"},
                 "platform": {
                     "type": "rpi", "base": "Raspberry Pi Compute Module 4 Rev 1.1", "serial": "0000000000000000",
-                    "model": "v4mini", "video": "hdmi", "board": "rpi4",
+                    "model": MODEL_NAME, "video": MODEL_VIDEO, "board": MODEL_BOARD,
                 },
             },
             "health": {
@@ -549,14 +592,14 @@ class FileH264(BaseStreamerClient):
 def main() -> None:
     global HID_CONFIG
     if WHAT == "media":
-        MediaServer(h264_streamer=FileH264(), jpeg_streamer=None).run(
+        MediaServer(h264_streamer=(FileH264() if MODEL_VIDEO == "hdmi" else None), jpeg_streamer=None).run(
             unix_path=f"{RUN}/media.sock", unix_rm=True, unix_mode=0o666, heartbeat=15.0, access_log_format="%r %s")
         return
 
     ia = init(
         prog="kvmd",
         test_args=[
-            f"--main-config={KVMD}/configs/kvmd/main/v4mini-hdmi-rpi4.yaml", "--legacy-auth-config=/dev/null",
+            f"--main-config={KVMD}/configs/kvmd/main/{MODEL}.yaml", "--legacy-auth-config=/dev/null",
             f"--override-dir={RUN}/override.d", f"--override-config={RUN}/override.yaml",
         ],
         load_auth=True, load_hid=True, load_gpio=True,
@@ -572,7 +615,7 @@ def main() -> None:
         ),
         im=FakeInfo(), log_reader=FakeLog(), ugpio=UserGpio(config.gpio), ocr=Ocr(**config.ocr._unpack()),
         switch=FakeSwitch(int(os.environ.get("KVMD_TEST_PORTS", "0"))), alerts=FakeAlerts(),
-        hid=hid, atx=FakeAtx(), msd=make_msd(), streamer=streamer, snapshoter=FakeSnapshoter(),
+        hid=hid, atx=FakeAtx(), msd=(make_msd() if config.msd.type == "otg" else NoMsd(types.SimpleNamespace(), FakeNbd())), streamer=streamer, snapshoter=FakeSnapshoter(),
         allow_redirects=[], keymap_path=f"{KVMD}/contrib/keymaps/en-us", stream_forever=False,
     )
     api = TestApi()

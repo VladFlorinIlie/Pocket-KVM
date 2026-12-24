@@ -54,6 +54,7 @@ fun AppSettings(s: Settings, hooks: AppHooks, configure: ((Settings) -> Settings
             PickRow("Size of its stick", listOf(64, 128, 256, 512, 1024, 2048, 4096).map { it to if (it < 1024) "$it MB" else "${it / 1024} GB" }, s.exchangeMb) { v -> configure { it.copy(exchangeMb = v) } }
             Note("After a change here, all of it goes to PiKVM again, so a small one is faster.")
         }
+        SwitchRow("Shared folder (beta)", s.shared, detail = "Both computers use it at the same time. PiKVM needs an add-on for it, see the guide") { on -> configure { it.copy(shared = on) } }
     }
     if (Here.windows) Group("Microphone") {
         PickRow("Mute from any program with", MuteHotkey.entries.map { it to it.title }, s.muteHotkey) { v -> configure { it.copy(muteHotkey = v) } }

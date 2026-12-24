@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import dev.pocketkvm.core.encoderHoldsBack
+import dev.pocketkvm.core.KvmClient
+import dev.pocketkvm.core.isUnplugged
 import dev.pocketkvm.data.MuteHotkey
 import dev.pocketkvm.data.Here
 import dev.pocketkvm.data.VideoMode
@@ -42,11 +44,12 @@ import dev.pocketkvm.ui.SwitchRow
 import dev.pocketkvm.ui.Tone
 import dev.pocketkvm.ui.microphone
 import dev.pocketkvm.ui.webcam
+import dev.pocketkvm.ui.Panel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
 @Composable
-fun SoundPanel(kvm: Kvm, selfView: @Composable (Modifier) -> Unit) {
+fun SoundPanel(kvm: Kvm, open: (Panel) -> Unit, selfView: @Composable (Modifier) -> Unit) {
     val s by kvm.settings.collectAsState()
     val m by kvm.media.collectAsState()
     val hw by kvm.hardware.collectAsState()
@@ -59,6 +62,8 @@ fun SoundPanel(kvm: Kvm, selfView: @Composable (Modifier) -> Unit) {
         return
     }
     val f = m.features
+    val micOff = f?.mic != false && state.isUnplugged(KvmClient.MICROPHONE)
+    val cameraOff = f?.camera?.enabled != false && state.isUnplugged(KvmClient.CAMERA)
 
     /** What is plugged in, plus the chosen one if it isn't right now. */
     fun choices(all: List<Plugged>, usual: String?, chosen: String, first: String, none: String): List<Pair<String, String>> = buildList {
@@ -78,7 +83,11 @@ fun SoundPanel(kvm: Kvm, selfView: @Composable (Modifier) -> Unit) {
     }
     Group("Microphone") {
         if (f?.mic == false) Note("The microphone isn't enabled on this PiKVM. See docs.pikvm.org/audio.")
-        SwitchRow("Send my microphone", s.mic, f?.mic != false, detail = "The computer sees it as a USB microphone") { kvm.microphone(it) }
+        if (micOff) {
+            Note("PiKVM's microphone is turned off, so the remote computer doesn't see one.", color = Ink.warn)
+            UsbPortButton(open)
+        }
+        SwitchRow("Send my microphone", s.mic, f?.mic != false && (s.mic || !micOff), detail = "The computer sees it as a USB microphone") { kvm.microphone(it) }
         PickRow("Microphone", choices(hw.microphones, hw.defaultMicrophone, s.micId, "As in ${Here.name}", "None found"), s.micId, below = true) { v -> kvm.configure { it.copy(micId = v) } }
         if (s.mic) {
             if (hw.micBlocked) Blocked("microphone", "microphone")
@@ -90,7 +99,11 @@ fun SoundPanel(kvm: Kvm, selfView: @Composable (Modifier) -> Unit) {
     }
     Group("Camera") {
         if (f?.camera?.enabled == false) Note("The camera isn't enabled on this PiKVM. See docs.pikvm.org/camera.")
-        SwitchRow("Send my camera", s.camera, f?.camera?.enabled != false, detail = "The computer sees it as a USB webcam") { kvm.webcam(it) }
+        if (cameraOff) {
+            Note("PiKVM's camera is turned off, so the remote computer doesn't see one.", color = Ink.warn)
+            UsbPortButton(open)
+        }
+        SwitchRow("Send my camera", s.camera, f?.camera?.enabled != false && (s.camera || !cameraOff), detail = "The computer sees it as a USB webcam") { kvm.webcam(it) }
         PickRow("Camera", choices(hw.cameras, hw.cameras.firstOrNull()?.id, s.cameraId, "Automatic", "None found"), s.cameraId, below = true) { v -> kvm.configure { it.copy(cameraId = v) } }
         if (s.camera && f?.camera?.enabled == true) {
             if (hw.cameraBlocked) Blocked("camera", "webcam")

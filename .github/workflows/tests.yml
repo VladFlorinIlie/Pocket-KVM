@@ -119,6 +119,12 @@ jobs:
             libasound2-dev libspeexdsp-dev libopus-dev libglib2.0-dev libjansson-dev fonts-dejavu-core
           sudo systemctl stop nginx janus ttyd || true
       - run: testing/run-integration.sh
+      - run: testing/run-models.sh
+      - name: Check the add-on for PiKVM
+        run: |
+          shellcheck pikvm/kvmd-mtp/{install.sh,uninstall.sh,kvmd-mtp-ctl,umtprd/*.sh}
+          sudo sysctl -q vm.mmap_rnd_bits=28 # More confuses the compiler's memory checks
+          bash pikvm/kvmd-mtp/umtprd/fuzz.sh 1 1
       - name: Build the Linux program
         run: ./gradlew :desktop:program
       - name: Start it for a moment

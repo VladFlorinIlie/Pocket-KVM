@@ -118,6 +118,12 @@ val KvmState.usbCable: String? get() = KvmClient.USB_CABLE.takeIf { gpio?.state?
 /** What shows the virtual drive to the computer or hides it, if PiKVM was set up with that. */
 val KvmState.driveSwitch: GpioChannel? get() = gpio?.state?.outputs?.get(KvmClient.DRIVE_SWITCH)?.takeIf { it.online || it.busy }
 
+/** Whether someone turned this part of PiKVM's USB port off, so that nothing sent to it arrives. Only known where it has a switch. */
+fun KvmState.isUnplugged(function: String): Boolean = gpio?.state?.outputs?.get(function)?.run { online && !busy && !state } == true
+
+/** What plugs the shared folder in and out, on a PiKVM that has it. */
+val KvmState.folderSwitch: GpioChannel? get() = gpio?.state?.outputs?.get(SharedFolder.SWITCH)?.takeIf { it.online || it.busy }
+
 @Serializable data class SwitchFirmware(val version: Int = 0, val devbuild: Boolean = false)
 @Serializable data class SwitchUnit(val firmware: SwitchFirmware = SwitchFirmware())
 @Serializable data class ClickDelays(val power: Double = 0.5, @SerialName("power_long") val powerLong: Double = 5.5, val reset: Double = 0.5)

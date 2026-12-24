@@ -6,6 +6,9 @@ import dev.pocketkvm.core.KvmClient
 import dev.pocketkvm.core.KvmState
 import dev.pocketkvm.core.Link
 import dev.pocketkvm.core.Macro
+import dev.pocketkvm.core.SharedItem
+import dev.pocketkvm.core.UsbFunction
+import dev.pocketkvm.core.UsbPort
 import dev.pocketkvm.core.Viewport
 import dev.pocketkvm.data.Device
 import dev.pocketkvm.data.SavedMacro
@@ -14,7 +17,15 @@ import dev.pocketkvm.media.HardwareState
 import dev.pocketkvm.media.MediaState
 import java.io.File
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+
+/** What the menus ask about PiKVM's USB port. */
+interface UsbLook {
+    /** Null when PiKVM doesn't have the add-on for it. */
+    suspend fun port(): UsbPort?
+    fun canSwitch(f: UsbFunction): Boolean
+}
 
 /** A file on its way to or from PiKVM. [total] is 0 while unknown. */
 data class Transfer(val title: String, val name: String, val done: Long = 0, val total: Long = 0)
@@ -94,6 +105,20 @@ interface Kvm {
     fun takeBack()
     fun keepInMemory(on: Boolean)
     fun deleteExchange()
+
+    /** What is on PiKVM's USB port, see [dev.pocketkvm.core.UsbControl]. */
+    val usb: UsbLook
+    /** While something is being turned on or off there. */
+    val usbBusy: StateFlow<Boolean>
+    fun turnUsb(name: String, on: Boolean)
+
+    /** The folder that both computers use at the same time, see [Shared]. */
+    val shared: SharedLook
+    /** The part of it that is open here. */
+    val sharedPath: MutableStateFlow<List<String>>
+    fun addToShared(files: List<File>)
+    fun takeFromShared(item: SharedItem, to: File)
+    fun deleteFromShared(item: SharedItem)
 
     fun download(image: String, to: File)
     fun cancelTransfer()

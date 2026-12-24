@@ -4,6 +4,8 @@ import android.net.Uri
 import dev.pocketkvm.core.HidInput
 import dev.pocketkvm.core.KvmClient
 import dev.pocketkvm.core.KvmState
+import dev.pocketkvm.core.UsbFunction
+import dev.pocketkvm.core.UsbPort
 import dev.pocketkvm.core.Link
 import dev.pocketkvm.core.Macro
 import dev.pocketkvm.core.Viewport
@@ -66,6 +68,13 @@ interface Kvm {
     fun atx(button: String)
     fun gpioSwitch(channel: String, on: Boolean)
     fun gpioPulse(channel: String)
+
+    /** What is on PiKVM's USB port, see [dev.pocketkvm.core.UsbControl]. */
+    val usb: UsbLook
+    /** While something is being turned on or off there. */
+    val usbBusy: StateFlow<Boolean>
+    fun turnUsb(name: String, on: Boolean)
+
     fun recognize(left: Int, top: Int, right: Int, bottom: Int, onText: (String) -> Unit)
 
     fun upload(uri: Uri, partition: String)
@@ -83,6 +92,13 @@ interface Kvm {
     fun importMacro(uri: Uri)
     fun exportMacro(uri: Uri)
     fun clearMacro()
+}
+
+/** What the menu asks about PiKVM's USB port. */
+interface UsbLook {
+    /** Null when PiKVM doesn't have the add-on for it. */
+    suspend fun port(): UsbPort?
+    fun canSwitch(f: UsbFunction): Boolean
 }
 
 /** Zoom and pointer position, kept outside the screen so rotating the phone doesn't lose them. */

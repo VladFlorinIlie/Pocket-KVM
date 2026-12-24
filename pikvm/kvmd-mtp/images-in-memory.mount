@@ -1,0 +1,17 @@
+[Unit]
+Description=PiKVM - Images for the virtual drive in memory
+Documentation=https://github.com/VladFlorinIlie/Pocket-KVM
+# Nothing may wait for it when PiKVM's image storage is missing
+DefaultDependencies=no
+ConditionPathIsDirectory=/var/lib/kvmd/msd/memory
+Conflicts=umount.target
+Before=umount.target kvmd.service
+
+[Mount]
+What=tmpfs
+Where=/var/lib/kvmd/msd/memory
+Type=tmpfs
+Options=size=@SIZE@M,mode=1777,nodev,nosuid,noexec
+
+[Install]
+WantedBy=multi-user.target

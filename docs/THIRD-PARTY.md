@@ -41,3 +41,10 @@ Java bytecode from Maven Central, Google's repository, and JetBrains' repository
 ## Testing
 
 Not part of the apps: JUnit, Robolectric, Roborazzi, MockWebServer, and PiKVM's kvmd and µStreamer.
+
+## The add-on for PiKVM
+
+| | License | What for |
+|---|---|---|
+| [uMTP-Responder](https://github.com/viveris/uMTP-Responder) | GPL-3.0 | Talks to the computer. Built from source with [our changes](../pikvm/kvmd-mtp/umtprd/fixes.patch) |
+| [GNU C Library](https://www.gnu.org/software/libc/) | LGPL-2.1 | Part of that program, so it runs on every PiKVM |

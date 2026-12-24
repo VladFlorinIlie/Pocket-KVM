@@ -88,6 +88,8 @@ data class Settings(
     val exchange: Boolean = false,
     /** Size of its stick. */
     val exchangeMb: Int = 128,
+    /** A folder on PiKVM that both computers see at the same time. */
+    val shared: Boolean = false,
 ) {
     fun inputOptions(muted: Boolean) = InputOptions(
         muted = muted, badLink = badLink, swapCtrlCaps = swapCtrlCaps, syncCaps = syncCaps, magicKey = magicKey,

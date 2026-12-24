@@ -25,6 +25,7 @@ They talk only to your PiKVM. No account, no cloud, no ads, no analytics.
 - **Text**: paste into the computer, and copy text off its screen (OCR).
 - **Power**: ATX buttons and lights, Wake-on-LAN, GPIO.
 - **Virtual drive**: upload, download, mount from the network, CD or USB stick.
+- **Shared folder** (beta, Windows and Linux): one folder that both computers use at the same time. **USB port** shows what PiKVM has plugged in and the room for more. Both need a small [add-on on PiKVM](pikvm/kvmd-mtp/README.md), which also keeps the file exchange off the SD card.
 - **PiKVM Switch**: ports, EDIDs, colours.
 - **Also**: bigger or smaller buttons and text, shortcuts, macros that work in the web interface too, terminal, live log, health warnings.
 

@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pocketkvm.core.GpioItem
 import dev.pocketkvm.core.MsdImage
 import dev.pocketkvm.core.driveSwitch
+import dev.pocketkvm.core.folderSwitch
 import dev.pocketkvm.core.usbCable
 import dev.pocketkvm.session.Kvm
 import dev.pocketkvm.session.Transfer
@@ -57,6 +58,7 @@ import dev.pocketkvm.ui.Field
 import dev.pocketkvm.ui.Group
 import dev.pocketkvm.ui.Ink
 import dev.pocketkvm.ui.Note
+import dev.pocketkvm.ui.Panel
 import dev.pocketkvm.ui.PickRow
 import dev.pocketkvm.ui.Question
 import dev.pocketkvm.ui.SwitchRow
@@ -125,7 +127,7 @@ fun TransferCard(t: Transfer, cancel: () -> Unit) {
 }
 
 @Composable
-fun DrivePanel(kvm: Kvm) {
+fun DrivePanel(kvm: Kvm, open: (Panel) -> Unit) {
     val state by kvm.state.collectAsStateWithLifecycle()
     val s by kvm.settings.collectAsStateWithLifecycle()
     val transfer by kvm.transfer.collectAsStateWithLifecycle()
@@ -145,7 +147,11 @@ fun DrivePanel(kvm: Kvm) {
     if (!msd.online) {
         Note(if (switch == null) "The virtual drive is offline. If it is turned off in PiKVM's configuration, the guide shows how to start it from here." else "The virtual drive is stopped. The computer doesn't see it.", color = Ink.warn)
         if (switch != null) {
-            Buttons { Act("Start the drive", Modifier.weight(1f), tone = Tone.MAIN, enabled = !switch.busy) { kvm.request("Start the drive") { startDrive() } } }
+            // Only the add-on for the USB port can tell whether there is room
+            val port = if (state.folderSwitch != null) rememberPort(kvm).port else null
+            val drive = port?.drive
+            if (drive != null) NoRoom(port, drive, open)
+            Buttons { Act("Start the drive", Modifier.weight(1f), tone = Tone.MAIN, enabled = !switch.busy && (drive == null || port.missing(drive) == 0)) { kvm.request("Start the drive") { startDrive() } } }
             Note("PiKVM's USB is reconnected for that, so keyboard and mouse are away for a few seconds.")
         }
         return

@@ -17,6 +17,9 @@ import dev.pocketkvm.core.MacroRecorder
 import dev.pocketkvm.core.MacroStep
 import dev.pocketkvm.core.MsdImage
 import dev.pocketkvm.core.MsdState
+import dev.pocketkvm.core.SharedItem
+import dev.pocketkvm.core.UsbControl
+import dev.pocketkvm.core.UsbFunction
 import dev.pocketkvm.core.parseDeviceUrl
 import dev.pocketkvm.core.play
 import dev.pocketkvm.core.unwrapped
@@ -510,6 +513,40 @@ class ActiveSession(
                 runCatching { work.deleteRecursively() }
             }
         }
+    }
+
+    // ---- USB port, shared folder ----------------------------------------------------------------------
+
+    private val usbControl = UsbControl(client) { state.value }
+    override val usb = object : UsbLook {
+        override suspend fun port() = usbControl.port()
+        override fun canSwitch(f: UsbFunction) = usbControl.canSwitch(f)
+    }
+    private val _usbBusy = MutableStateFlow(false)
+    override val usbBusy: StateFlow<Boolean> = _usbBusy
+
+    override fun turnUsb(name: String, on: Boolean) {
+        if (!_usbBusy.compareAndSet(false, true)) return
+        launchReporting("USB port") { try { usbControl.turn(name, on) } finally { _usbBusy.value = false } }
+    }
+
+    override val shared = Shared(client)
+    override val sharedPath = MutableStateFlow(emptyList<String>())
+
+    override fun addToShared(files: List<File>) {
+        if (files.isEmpty()) return
+        val into = sharedPath.value
+        transfer(Transfer("Share", files.singleOrNull()?.name ?: "${files.size} items"), "Shared") { progress -> shared.add(files, into, progress) }
+    }
+
+    override fun takeFromShared(item: SharedItem, to: File) {
+        val path = sharedPath.value
+        transfer(Transfer("Save", item.name, 0, item.size), "Saved") { progress -> shared.take(path, item, to, progress) }
+    }
+
+    override fun deleteFromShared(item: SharedItem) {
+        val path = sharedPath.value
+        launchReporting("Delete") { shared.delete(path, item) }
     }
 
     override fun uploadUrl(url: String, partition: String) =

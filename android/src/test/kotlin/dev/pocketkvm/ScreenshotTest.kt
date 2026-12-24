@@ -98,6 +98,7 @@ class ScreenshotTest {
     @Test fun phoneText() = session("phone-text", panel = Panel.TEXT)
     @Test fun phonePower() = session("phone-power", panel = Panel.POWER)
     @Test fun phoneDrive() = session("phone-drive", panel = Panel.DRIVE)
+    @Test fun phoneUsb() = session("phone-usb", panel = Panel.USB)
     @Test fun phoneUpload() = session("phone-upload", panel = Panel.DRIVE, kvm = FakeKvm().apply { transfer.value = Transfer("Upload", "ubuntu-26.04-desktop-amd64.iso", 2_100_000_000, 6_300_000_000) })
     @Test fun phoneGpio() = session("phone-gpio", panel = Panel.GPIO)
     @Test fun phoneSwitch() = session("phone-switch", panel = Panel.SWITCH, kvm = FakeKvm(4))

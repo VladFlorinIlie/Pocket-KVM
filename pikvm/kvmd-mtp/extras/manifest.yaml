@@ -1,0 +1,6 @@
+name: Shared folder
+description: Files shared with the computer over USB (MTP)
+icon: share/svg/led-msd.svg
+path: mtp-share
+daemon: kvmd-mtp
+place: 30

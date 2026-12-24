@@ -270,7 +270,8 @@ tasks.test {
     systemProperty("java.awt.headless", System.getenv("DISPLAY") == null && !onWindows)
     systemProperty("pocketkvm.data", layout.buildDirectory.dir("test-data").get().asFile.path)
     // Set by testing/run-integration.sh; the end-to-end tests are skipped without it.
-    listOf("KVMD_TEST_URL", "KVMD_TEST_TLS_URL").forEach { k -> System.getenv(k)?.let { environment(k, it) } }
+    listOf("KVMD_TEST_URL", "KVMD_TEST_TLS_URL", "KVMD_TEST_MODEL").forEach { k -> System.getenv(k)?.let { environment(k, it) } }
     inputs.property("kvmdUrl", System.getenv("KVMD_TEST_URL") ?: "")
+    inputs.property("kvmdModel", System.getenv("KVMD_TEST_MODEL") ?: "")
     testLogging { events("failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

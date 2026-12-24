@@ -7,6 +7,9 @@ import dev.onvoid.webrtc.media.video.VideoFrame
 import dev.pocketkvm.core.Link
 import dev.pocketkvm.core.TerminalSocket
 import dev.pocketkvm.core.driveSwitch
+import dev.pocketkvm.core.folderSwitch
+import dev.pocketkvm.core.KvmClient
+import dev.pocketkvm.core.isUnplugged
 import dev.pocketkvm.core.usbCable
 import dev.pocketkvm.data.Device
 import dev.pocketkvm.data.DeviceStore
@@ -475,6 +478,168 @@ class EndToEndTest {
             s.request("Start") { startDrive() }
             eventually(10, "not started: ${now()} $notices") { now() == (true to true) && s.state.value.msd!!.storage.images.isNotEmpty() }
         }
+    }
+
+    // ---- Shared folder ------------------------------------------------------------------------------------------
+
+    private val share = File(run, "mtp/share")
+    private fun plugged() = File(run, "sys/kernel/config/usb_gadget/kvmd/configs/c.1").list()!!.toSet()
+    private fun shareDone(why: String) = eventually(30, "$why: $notices") { !s.usbBusy.value && s.transfer.value == null }
+    private fun view(vararg path: String) = runBlocking { s.shared.view(path.toList()) }
+
+    /** The port is full: keyboard, two mice, microphone, camera, drive. */
+    @Test fun `everything on the USB port but keyboard and mouse can be turned on and off, and never too much`() {
+        val before = plugged()
+        assertTrue("$before", before.containsAll(listOf("hid.usb0", "hid.usb1", "hid.usb2", "uac2.usb0", "uvc.usb0", "mass_storage.usb0")) && "ffs.usb0" !in before)
+        eventually(5, "no switches") { s.state.value.folderSwitch != null && s.state.value.driveSwitch != null }
+        val port = runBlocking { s.usb.port() }!!
+        assertEquals("9 of 9, 3 missing", listOf(9, 9, 3), listOf(port.used, port.slots, port.missing(port.folder!!)))
+        assertEquals(listOf("mass_storage.usb0", "hid.usb2", "uac2.usb0", "uvc.usb0", "ffs.usb0").toSet(), port.functions.filter(s.usb::canSwitch).map { it.name }.toSet())
+
+        fun turn(name: String, on: Boolean, vararg now: String) { s.turnUsb(name, on); shareDone("$name $on"); assertEquals("$name $on: $notices", now.toSet(), before - plugged()) }
+        fun refused(name: String, on: Boolean, why: String) { val was = plugged(); notices.clear(); s.turnUsb(name, on); shareDone(""); assertTrue("$notices", notices.any { why in it }); assertEquals("nothing was touched", was, plugged()) }
+        refused("ffs.usb0", true, "needs 3 slots on PiKVM's USB port, and 0 are free. Turn something else off")
+        refused("hid.usb0", false, "Keyboard has to stay on")
+        turn("uvc.usb0", false, "uvc.usb0")
+        eventually(5, "not known") { s.state.value.isUnplugged(KvmClient.CAMERA) }
+        refused("ffs.usb0", true, "2 are free")
+        turn("hid.usb2", false, "uvc.usb0", "hid.usb2")
+        turn("ffs.usb0", true, "uvc.usb0", "hid.usb2")
+        assertTrue("ffs.usb0" in plugged())
+        eventually(5, "not shown") { s.state.value.folderSwitch?.state == true }
+        refused("uvc.usb0", true, "Camera needs 2 slots")
+
+        // The drive's own menu can't put too much there either
+        runBlocking { s.request("Stop the drive") { stopDrive(false) } }
+        eventually(20, "drive not off") { "mass_storage.usb0" !in plugged() && s.state.value.driveSwitch?.run { !busy && !state } == true }
+        turn("hid.usb2", true, "uvc.usb0", "mass_storage.usb0")
+        notices.clear()
+        s.request("Start the drive") { startDrive() }
+        eventually(5, "nothing said") { notices.any { "Virtual drive needs 2 slots" in it } }
+
+        turn("ffs.usb0", false, "uvc.usb0", "mass_storage.usb0")
+        turn("uvc.usb0", true, "mass_storage.usb0")
+        s.request("Start the drive") { startDrive() }
+        eventually(20, "not as before: $notices") { plugged() == before }
+        eventually(10, "no images: $notices") { s.state.value.msd?.run { online && storage.images.isNotEmpty() } == true }
+    }
+
+    @Test fun `files go into the shared folder and come out of it`() {
+        share.listFiles()!!.forEach { it.deleteRecursively() }
+        val from = tmp.newFolder("from here")
+        val time = java.time.Instant.parse("2024-02-29T10:20:30Z")
+        fun File.old() = also { java.nio.file.Files.setLastModifiedTime(it.toPath(), java.nio.file.attribute.FileTime.from(time)) }
+        val big = File(from, "big.bin").apply { writeBytes(ByteArray(20_000_000) { (it % 251).toByte() }) }.old()
+        val odd = File(from, "ș ț ü 文 & + % # %41 'q' [1];.txt").apply { writeText("odd") }.old()
+        val empty = File(from, "empty").apply { createNewFile() }
+        val folder = File(from, "folder").apply { resolve("in/deep").mkdirs(); resolve("in/deep/a.txt").writeText("a"); resolve("b.txt").writeText("b"); resolve("nothing").mkdir() }
+        java.nio.file.Files.createSymbolicLink(folder.toPath().resolve("link"), java.nio.file.Path.of("/etc/passwd"))
+
+        s.addToShared(listOf(big, odd, empty, folder)); shareDone("not added")
+        assertEquals(notices.toString(), setOf("big.bin", odd.name, "empty", "folder"), share.list()!!.toSet())
+        assertTrue(File(share, "big.bin").readBytes().contentEquals(big.readBytes()))
+        assertEquals("odd", File(share, odd.name).readText())
+        assertEquals(time.toEpochMilli(), File(share, "big.bin").lastModified())
+        assertEquals("links stay here", setOf("in", "b.txt", "nothing"), File(share, "folder").list()!!.toSet())
+        assertEquals("a", File(share, "folder/in/deep/a.txt").readText())
+        assertEquals("nothing half done is left", emptyList<String>(), File(run, "mtp/tmp").list()!!.toList())
+        val v = view()!!
+        assertEquals(listOf("folder", "big.bin", "empty", odd.name), v.items.map { it.name })
+        assertTrue("$v", v.free in 1 until v.size)
+        assertEquals(time, v.items.first { it.name == "big.bin" }.changed)
+        File(share, ".hidden").writeText("h")
+        assertTrue("names with a dot count too", view()!!.items.any { it.name == ".hidden" })
+
+        // Into the folder that is open, over what is there
+        s.sharedPath.value = listOf("folder")
+        s.addToShared(listOf(File(tmp.newFolder(), "b.txt").apply { writeText("newer") }, File(tmp.newFolder(), "in").apply { mkdir(); resolve("c.txt").writeText("c") })); shareDone("not replaced")
+        assertEquals("newer", File(share, "folder/b.txt").readText())
+        assertEquals("folders are joined", setOf("deep", "c.txt"), File(share, "folder/in").list()!!.toSet())
+        s.sharedPath.value = emptyList()
+
+        // Back out, with names that the other computer thought up
+        File(share, "theirs").apply { mkdir(); resolve("..\\up.txt").writeText("1"); resolve("CON").writeText("2"); resolve("a:b?.txt").writeText("3"); resolve("A").writeText("4"); resolve("a").writeText("5"); resolve("sub").mkdir(); resolve("sub/.env").writeText("6") }
+        val to = tmp.newFolder("to here")
+        fun item(n: String) = view()!!.items.first { it.name == n }
+        s.takeFromShared(item("theirs"), File(to, "theirs")); shareDone("folder not taken")
+        assertEquals(notices.toString(), mapOf(".._up.txt" to "1", "_CON" to "2", "a_b_.txt" to "3", "A" to "4", "a (2)" to "5", "sub/.env" to "6"), texts(File(to, "theirs")))
+        s.takeFromShared(item("big.bin"), File(to, "mine.bin")); shareDone("file not taken")
+        assertTrue(File(to, "mine.bin").readBytes().contentEquals(big.readBytes()))
+        assertEquals(time.toEpochMilli(), File(to, "mine.bin").lastModified())
+        s.takeFromShared(item(odd.name), File(to, "mine.bin")); shareDone("not replaced")
+        assertEquals("odd", File(to, "mine.bin").readText())
+        assertEquals("nothing else is left", setOf("theirs", "mine.bin"), to.list()!!.toSet())
+        notices.clear()
+        s.takeFromShared(item("theirs"), File(to, "theirs")); shareDone("")
+        assertTrue("a folder is never replaced: $notices", notices.any { "already" in it } && texts(File(to, "theirs")).size == 6)
+
+        s.deleteFromShared(item("folder")); s.deleteFromShared(item(odd.name)); s.deleteFromShared(item("empty"))
+        eventually(5, "not deleted: $notices") { share.list()!!.toSet() == setOf("big.bin", "theirs", ".hidden") }
+        s.deleteFromShared(dev.pocketkvm.core.SharedItem("gone already", false))
+
+        // Nothing is left out without a word
+        notices.clear()
+        val chain = List(62) { "d" }.joinToString("/")
+        s.addToShared(listOf(File(from, "deep").apply { resolve(chain).mkdirs() })); shareDone("")
+        assertTrue("$notices", notices.any { "too many folders" in it } && "deep" !in share.list()!!)
+        notices.clear()
+        File(share, "deep/$chain").mkdirs()
+        s.takeFromShared(item("deep"), File(to, "deep")); shareDone("")
+        assertTrue("$notices", notices.any { "too many folders" in it } && "deep" !in to.list()!!)
+        s.deleteFromShared(item("deep"))
+        eventually(5, "not deleted: $notices") { "deep" !in share.list()!! }
+
+        // Too much, and cut off in the middle
+        notices.clear()
+        val huge = File(from, "huge").apply { java.io.RandomAccessFile(this, "rw").use { it.setLength(1L shl 43) } }
+        s.addToShared(listOf(huge)); shareDone("")
+        assertTrue("$notices", notices.any { "don't fit" in it } && "huge" !in share.list()!!)
+        java.io.RandomAccessFile(huge, "rw").use { it.setLength(900L shl 20) }
+        s.addToShared(listOf(huge))
+        eventually(10, "not started: $notices") { (s.transfer.value?.done ?: 0) > 0 || s.transfer.value == null }
+        s.cancelTransfer(); shareDone("not cancelled")
+        eventually(5, "half of it is left") { File(run, "mtp/tmp").list()!!.isEmpty() }
+        assertTrue("huge" !in share.list()!! || File(share, "huge").length() == 900L shl 20)
+        share.listFiles()!!.forEach { it.deleteRecursively() }
+        assertEquals(null, view("no such folder"))
+    }
+
+    @Test fun `a file that is still being written is not taken`() {
+        val f = File(share, "growing.log").apply { writeText("start") }
+        val on = java.util.concurrent.atomic.AtomicBoolean(true)
+        val t = kotlin.concurrent.thread { while (on.get()) { f.appendText("x".repeat(200_000)); Thread.sleep(1) } }
+        val to = File(tmp.root, "growing.log")
+        try {
+            notices.clear()
+            s.takeFromShared(view()!!.items.first { it.name == "growing.log" }, to); shareDone("")
+        } finally {
+            on.set(false); t.join(); f.delete()
+        }
+        assertTrue("$notices", notices.any { "still writing" in it } && !to.exists())
+    }
+
+    @Test fun `the shared folder is only for who is signed in, and never runs a page`() {
+        share.listFiles()!!.forEach { it.deleteRecursively() }
+        File(share, "page.html").writeText("<script>1</script>"); File(share, "index.html").writeText("<script>2</script>")
+        fun ask(path: String, method: String = "GET", token: Boolean = true) = (java.net.URI("$address/$path").toURL().openConnection() as java.net.HttpURLConnection).apply {
+            instanceFollowRedirects = false; requestMethod = method
+            if (token) setRequestProperty("Cookie", "auth_token=${s.client.cookies.token}")
+            if (method == "PUT") { doOutput = true; outputStream.use { it.write(1) } }
+        }
+        for ((m, p) in listOf("GET" to "mtp-api/files/", "GET" to "mtp-api/files/page.html", "PUT" to "mtp-api/files/evil", "DELETE" to "mtp-api/files/page.html", "GET" to "mtp-api/state", "GET" to "mtp-api/list"))
+            assertEquals("$m $p", 401, ask(p, m, false).responseCode)
+        assertEquals(302, ask("mtp-share/", token = false).responseCode)
+        assertEquals(setOf("page.html", "index.html"), share.list()!!.toSet())
+        for (p in listOf("mtp-api/files/page.html", "mtp-share/page.html")) ask(p).run {
+            assertEquals(200, responseCode); assertEquals("nosniff", getHeaderField("X-Content-Type-Options"))
+            assertTrue(contentType, contentType.startsWith("application/octet-stream"))
+            assertTrue(getHeaderField("Content-Security-Policy").run { "sandbox" in this && "allow-scripts" !in this })
+        }
+        ask("mtp-share/").run { assertEquals(200, responseCode); inputStream.reader().readText().let { assertTrue(it, "page.html" in it && "<script" !in it) } }
+        for ((m, p) in listOf("PUT" to "mtp-share/evil", "DELETE" to "mtp-share/page.html", "DELETE" to "mtp-api/files/", "PUT" to "mtp-api/list", "GET" to "mtp-api/list?path=..", "GET" to "mtp-api/list?path=../../../../etc", "GET" to "mtp-api/list?path=%00", "GET" to "mtp-api/list?path=%ff", "PUT" to "mtp-api/files/%2e%2e/evil", "GET" to "mtp-api/files../info.json"))
+            assertTrue("$m $p", ask(p, m).responseCode in 300..499)
+        assertTrue(!File(run, "mtp/evil").exists() && share.isDirectory)
+        share.listFiles()!!.forEach { it.delete() }
     }
 
     /** What the pretended computer noticed. */

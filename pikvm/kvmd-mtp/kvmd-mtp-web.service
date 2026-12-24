@@ -1,0 +1,28 @@
+[Unit]
+Description=PiKVM - Shared folder over USB, lists for the app
+After=kvmd-mtp.service
+
+[Service]
+User=kvmd-nginx
+Group=kvmd-nginx
+RuntimeDirectory=kvmd-mtp-web
+ExecStart=/usr/local/bin/kvmd-mtp-web /run/kvmd-mtp-web/web.sock
+Restart=always
+RestartSec=3
+TimeoutStopSec=5
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

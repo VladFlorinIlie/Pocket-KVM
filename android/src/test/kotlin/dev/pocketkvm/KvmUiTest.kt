@@ -244,10 +244,66 @@ class KvmUiTest {
         assertEquals(listOf("/api/gpio/switch?channel=mass_storage.usb0&state=0"), requests.toList())
     }
 
+    private fun row(title: String) = rule.onNode(androidx.compose.ui.test.hasText(title) and androidx.compose.ui.test.hasText("slot", substring = true))
+
+    @Test fun `the USB menu is there once PiKVM can do it`() {
+        val kvm = open(Panel.MENU)
+        tag("USB port").assertDoesNotExist()
+        kvm.withFolderSwitch()
+        rule.waitForIdle()
+        tag("USB port").performScrollTo().performClick()
+        tag("7 of 9 slots in use").assertExists()
+    }
+
+    @Test fun `it shows what everything takes and turns it on and off, but shares no folder`() {
+        val kvm = open(Panel.USB)
+        rule.onNodeWithText("1 slot, for games and BIOS screens").assertExists()
+        row("Shared folder").assertDoesNotExist()
+        row("Camera").performScrollTo().performClick()
+        assertEquals(listOf("uvc.usb0 false"), kvm.calls)
+        rule.onNodeWithText("2 slots, off. Has its own menu").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Images on PiKVM").assertExists()
+        assertEquals("a way there, not a switch", listOf("uvc.usb0 false"), kvm.calls)
+    }
+
+    @Test fun `a folder shared from a computer counts, and can be turned off`() {
+        val kvm = open(Panel.USB) { port = usbPort(folder = true) }
+        tag("9 of 9 slots in use").assertExists()
+        rule.onNodeWithText("1 slot, 1 is missing").assertExists()
+        rule.onNodeWithText("2 slots, off. Has its own menu").assertExists()
+        row("Shared folder").performScrollTo().performClick()
+        assertEquals(listOf("ffs.usb0 false"), kvm.calls)
+    }
+
+    @Test fun `the drive leads there when there is no room`() {
+        open(Panel.DRIVE) { withDriveSwitch(false); port = usbPort(folder = true); withFolderSwitch() }
+        rule.onNodeWithText("Virtual drive needs 2 slots", substring = true).assertExists()
+        tag("Start the drive").assertIsNotEnabled()
+        tag("Open USB port").performClick()
+        rule.waitForIdle()
+        tag("9 of 9 slots in use").assertExists()
+    }
+
+    @Test fun `what is turned off there is not offered elsewhere`() {
+        val kvm = open(Panel.SOUND)
+        val g = kvm.state.value.gpio!!
+        kvm.state.value = kvm.state.value.copy(gpio = g.copy(state = g.state.copy(outputs = g.state.outputs + listOf("uac2.usb0", "uvc.usb0", "hid.usb2").associateWith { dev.pocketkvm.core.GpioChannel(online = true) })))
+        rule.waitForIdle()
+        rule.onNodeWithText("PiKVM's microphone is turned off", substring = true).assertExists()
+        rule.onNodeWithText("PiKVM's camera is turned off", substring = true).assertExists()
+        tag("Send my microphone").assertIsNotEnabled()
+    }
+
+    @Test fun `without the add-on it says so`() {
+        open(Panel.USB) { port = null }
+        rule.onNodeWithText("This PiKVM doesn't have the add-on", substring = true).assertExists()
+    }
+
     @Test fun `and started again`() {
         open(Panel.DRIVE) { withDriveSwitch(false) }
         tag("Start the drive").performScrollTo().performClick()
-        assertEquals(listOf("/api/gpio/switch?channel=mass_storage.usb0&state=1"), requests.toList())
+        assertEquals(listOf("/mtp-api/state", "/api/gpio/switch?channel=mass_storage.usb0&state=1"), requests.toList())
         rule.onNodeWithText("Images on PiKVM").assertDoesNotExist()
     }
 

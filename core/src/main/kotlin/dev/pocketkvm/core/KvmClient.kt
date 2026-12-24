@@ -7,6 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -101,9 +102,16 @@ class KvmClient(val base: HttpUrl, pin: String? = null, builder: OkHttpClient.Bu
         const val USB_CABLE = "__v3_usb_breaker__"
         /** The name `kvmd-otgconf --make-gpio-config` gives it. */
         const val DRIVE_SWITCH = "mass_storage.usb0"
+        // PiKVM's names for these on its USB port
+        const val SECOND_MOUSE = "hid.usb2"
+        const val MICROPHONE = "uac2.usb0"
+        const val CAMERA = "uvc.usb0"
     }
 
     val cookies = DeviceCookies(base)
+
+    /** Files that the other computer sees at the same time, on a PiKVM that has the add-on for it. */
+    val folder = SharedFolder(this)
 
     val http: OkHttpClient = builder
         .cookieJar(cookies)
@@ -244,7 +252,14 @@ class KvmClient(val base: HttpUrl, pin: String? = null, builder: OkHttpClient.Bu
      * Shows the drive to the computer or hides it, where [KvmState.driveSwitch] exists. PiKVM reconnects USB for that, and does nothing
      * with images while the drive is hidden.
      */
-    suspend fun startDrive() { seenAsCd = null; gpioSwitch(DRIVE_SWITCH, true) }
+    suspend fun startDrive() {
+        seenAsCd = null
+        // With more than the port has room for, PiKVM would lose all of it, the keyboard included
+        // Most have no add-on that could count, and nothing about it may keep the drive from starting
+        val port = try { withTimeoutOrNull(3000) { folder.port() } } catch (_: IOException) { null }
+        port?.drive?.let { if (!it.plugged) port.refusal(it)?.let { why -> throw KvmException(409, why) } }
+        gpioSwitch(DRIVE_SWITCH, true)
+    }
     suspend fun stopDrive(connected: Boolean) { if (connected) setDriveConnected(false); gpioSwitch(DRIVE_SWITCH, false) }
 
     suspend fun removeImage(name: String) = post("api/msd/remove", "image" to name)
@@ -325,7 +340,8 @@ class KvmClient(val base: HttpUrl, pin: String? = null, builder: OkHttpClient.Bu
 
     // ---- GPIO ---------------------------------------------------------------------------------------
 
-    suspend fun gpioSwitch(channel: String, on: Boolean) = post("api/gpio/switch", "channel" to channel, "state" to on)
+    /** With [wait] it returns when that is done, and fails if it can't be. */
+    suspend fun gpioSwitch(channel: String, on: Boolean, wait: Boolean = false) = post("api/gpio/switch", "channel" to channel, "state" to on, "wait" to wait.takeIf { it })
     suspend fun gpioPulse(channel: String) = post("api/gpio/pulse", "channel" to channel)
 
     // ---- PiKVM Switch ---------------------------------------------------------------------------------
@@ -370,6 +386,33 @@ class KvmClient(val base: HttpUrl, pin: String? = null, builder: OkHttpClient.Bu
         val call = client.newCall(req)
         return call.await().use { r -> cancellable(call) { r.body.bytes() } }
     }
+
+    internal suspend fun send(req: Request, patient: Boolean = false) = run(req, if (patient) this.patient else http)
+
+    internal suspend fun text(url: HttpUrl): String = bytes(Request.Builder().url(url).build()).decodeToString()
+
+    /** Returns the size and when the file was changed, as the server says it. */
+    internal suspend fun copy(req: Request, out: OutputStream, progress: (Long) -> Unit): Pair<Long, String?> {
+        val call = patient.newCall(req)
+        return call.await().use { r ->
+            cancellable(call) {
+                val buf = ByteArray(128 * 1024)
+                var total = 0L
+                r.body.byteStream().use { input ->
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        total += n
+                        progress(total)
+                    }
+                }
+                total to r.header("Last-Modified")
+            }
+        }
+    }
+
+    internal suspend fun head(req: Request): Pair<Long, String?> = http.newCall(req).await().use { r -> (r.header("Content-Length")?.toLongOrNull() ?: -1) to r.header("Last-Modified") }
 
     private suspend fun <T> cancellable(call: Call, block: () -> T): T = call.interruptible(block)
 }
