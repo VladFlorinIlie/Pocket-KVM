@@ -93,7 +93,7 @@ fun PowerPanel(kvm: Kvm) {
     val state by kvm.state.collectAsStateWithLifecycle()
     val s by kvm.settings.collectAsStateWithLifecycle()
     val atx = state.atx
-    if (atx?.enabled == true) {
+    if (atx != null && state.hasAtx) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Dot(if (atx.busy) Ink.warn else if (atx.leds.power) Ink.on else Ink.line)
             Text(if (atx.busy) "Pressing" else if (atx.leds.power) "The computer is on" else "The computer is off", style = MaterialTheme.typography.titleMedium)
@@ -102,7 +102,7 @@ fun PowerPanel(kvm: Kvm) {
         }
         PowerButtons(!atx.busy, s.askPower, "", kvm::atx)
         SwitchRow("Ask before pressing", s.askPower) { on -> kvm.configure { it.copy(askPower = on) } }
-    } else {
+    } else if (!state.hasSwitch) {
         Note("PiKVM has no power wiring to this computer (ATX is off).")
     }
     if ("__wol__" in state.gpio?.model?.scheme?.outputs.orEmpty()) {

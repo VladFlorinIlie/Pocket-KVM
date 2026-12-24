@@ -80,6 +80,8 @@ fun rememberCallControls(kvm: Kvm): CallControls {
 fun SoundPanel(kvm: Kvm, controls: CallControls, route: AudioRoute?, selfView: @Composable (Modifier) -> Unit) {
     val s by kvm.settings.collectAsStateWithLifecycle()
     val m by kvm.media.collectAsStateWithLifecycle()
+    val state by kvm.state.collectAsStateWithLifecycle()
+    if (state.streamer?.features?.h264 == false) return Note("Sound, microphone and camera come with H.264 video. This PiKVM has no H.264.")
     if (s.videoMode != VideoMode.WEBRTC) {
         Note("Sound, microphone and camera need the WebRTC video mode.")
         Buttons { Act("Switch to WebRTC", Modifier.weight(1f)) { kvm.configure { it.copy(videoMode = VideoMode.WEBRTC) } } }

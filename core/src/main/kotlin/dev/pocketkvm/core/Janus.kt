@@ -6,7 +6,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -59,6 +59,7 @@ class JanusClient(
     private val http: OkHttpClient,
     private val request: Request,
     private val scope: CoroutineScope,
+    private val timeoutMs: Long = 10_000,
     private val onEvent: (JanusEvent) -> Unit,
 ) {
     private var ws: WebSocket? = null
@@ -85,7 +86,7 @@ class JanusClient(
                 }
             },
         )
-        withTimeout(TIMEOUT_MS) { opened.await() }
+        opened.inTime()
         sessionId = call("create").id()
         handleId = call("attach") {
             put("plugin", PLUGIN)
@@ -165,11 +166,15 @@ class JanusClient(
         pending[tx] = reply
         try {
             ws?.send(build(verb, tx, false, extra))
-            return withTimeout(TIMEOUT_MS) { reply.await() }
+            return reply.inTime()
         } finally {
             pending.remove(tx)
         }
     }
+
+    /** Too late is a failure like any other. What coroutines throw by themselves looks like a cancellation, and nobody would try again. */
+    private suspend fun <T : Any> CompletableDeferred<T>.inTime(): T =
+        withTimeoutOrNull(timeoutMs) { await() } ?: throw IOException("PiKVM's video service doesn't answer")
 
     private fun JsonObject.id(): Long =
         this["data"]?.jsonObject?.get("id")?.jsonPrimitive?.longOrNull ?: throw IOException("Unexpected Janus reply")
@@ -235,7 +240,6 @@ class JanusClient(
 
     companion object {
         const val PLUGIN = "janus.plugin.ustreamer"
-        private const val TIMEOUT_MS = 10_000L
         private const val KEEPALIVE_MS = 25_000L
     }
 }

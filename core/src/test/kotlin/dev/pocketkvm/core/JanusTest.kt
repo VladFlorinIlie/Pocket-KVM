@@ -6,6 +6,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /** Message shapes taken from PiKVM's janus.js client and the uStreamer plugin's source. */
@@ -38,6 +39,25 @@ class JanusTest {
     @Test fun `an address without the name of its media line still counts`() {
         janus.receive("""{"janus":"trickle","session_id":1,"sender":2,"candidate":{"sdpMLineIndex":0,"candidate":"candidate:1 1 udp 2015363327 10.0.0.5 20012 typ host"}}""")
         assertEquals(listOf(JanusEvent.Candidate(null, 0, "candidate:1 1 udp 2015363327 10.0.0.5 20012 typ host")), got)
+    }
+
+    /** As a cancellation it would end the video for good, without a word. */
+    @Test fun `no answer is a failure, and not a cancellation`() {
+        mockwebserver3.MockWebServer().use { server ->
+            // Takes the connection, says nothing, and hangs up when the app does
+            server.enqueue(mockwebserver3.MockResponse.Builder().webSocketUpgrade(object : okhttp3.WebSocketListener() {
+                override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
+            }).build())
+            server.start()
+            val http = OkHttpClient()
+            val silent = JanusClient(http, Request.Builder().url(server.url("/")).build(), CoroutineScope(Dispatchers.Default), timeoutMs = 300) { got += it }
+            try {
+                kotlinx.coroutines.runBlocking { silent.open() }
+                fail("It opened")
+            } catch (e: java.io.IOException) {
+                assertEquals("PiKVM's video service doesn't answer", e.message)
+            } finally { silent.close() }
+        }
     }
 
     @Test fun `noise is ignored`() {

@@ -282,12 +282,24 @@ private fun com.jediterm.core.Color.argb() = 0xFF000000.toInt() or (red shl 16) 
 private const val GROUND = 0xFF101316.toInt()
 private const val TEXT = 0xFFE6EBF0.toInt()
 
+/** Emoji and other rare characters are typed in two halves, and only both together mean something. */
+internal class Halves {
+    private var first: Char? = null
+    /** Null as long as something is missing. */
+    fun join(c: Char): String? {
+        val before = first
+        first = c.takeIf { it.isHighSurrogate() }
+        return if (c.isHighSurrogate()) null else if (c.isLowSurrogate()) before?.let { "$it$c" } else "$c"
+    }
+}
+
 @Composable
 fun TerminalView(model: TerminalModel, send: (ByteArray) -> Unit, modifier: Modifier = Modifier, onGrid: (Int, Int) -> Unit) {
     val density = LocalDensity.current
     val glyphs = remember(density) { Glyphs(with(density) { 14.dp.toPx() }) }
     var scroll by remember { mutableIntStateOf(0) } // Lines scrolled back, 0 or negative
     var selection by remember { mutableStateOf<Pair<Pair<Int, Int>, Pair<Int, Int>>?>(null) }
+    val halves = remember { Halves() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     DisposableEffect(glyphs) { onDispose(glyphs::close) }
@@ -315,7 +327,8 @@ fun TerminalView(model: TerminalModel, send: (ByteArray) -> Unit, modifier: Modi
                         // Keys with a code of their own were sent when they went down
                         val c = e.keyChar
                         if (c == KeyEvent.CHAR_UNDEFINED || c in "\b\t\n\r\u001b\u007f") return@onPreviewKeyEvent true
-                        typed(((if (e.isAltDown && !altGr) "\u001b" else "") + c).toByteArray())
+                        val whole = halves.join(c) ?: return@onPreviewKeyEvent true
+                        typed(((if (e.isAltDown && !altGr) "\u001b" else "") + whole).toByteArray())
                         true
                     }
                     else -> false

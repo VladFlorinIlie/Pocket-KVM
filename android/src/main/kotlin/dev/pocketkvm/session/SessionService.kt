@@ -21,6 +21,7 @@ import dev.pocketkvm.PocketApp
 import dev.pocketkvm.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
@@ -30,6 +31,7 @@ import kotlinx.coroutines.launch
 /** Keeps a call or a transfer alive while another app is in front, and shows that it is running. */
 class SessionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var watch: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -41,12 +43,17 @@ class SessionService : Service() {
             return START_NOT_STICKY
         }
         val s = app.session.value
-        if (s == null) {
+        // Whatever became of the reason meanwhile: Android ends an app whose service was started and then didn't show itself
+        if (s == null) show(getString(R.string.app_name), "Not connected", types(mic = false, camera = false, transfer = false))
+        else show(s.device.title, "Connected", types(mic = s.media.value.micLive, camera = s.settings.value.camera, transfer = s.transfer.value != null))
+        running = true
+        if (s == null || !wanted) {
+            running = false
             stopSelf()
             return START_NOT_STICKY
         }
-        show(s.device.title, "Connected", types(mic = s.media.value.micLive, camera = s.settings.value.camera, transfer = s.transfer.value != null))
-        scope.launch {
+        watch?.cancel()
+        watch = scope.launch {
             combine(s.media, s.settings, s.transfer) { m, st, t ->
                 val camera = st.camera && m.features?.camera?.enabled == true
                 val text = when {
@@ -101,11 +108,21 @@ class SessionService : Service() {
         private const val CHANNEL = "session"
         private const val ACTION_END = "end"
 
+        private var wanted = false
+        /** It has shown itself, so it may be stopped. */
+        private var running = false
+
         fun start(context: Context) {
+            wanted = true
             runCatching { ContextCompat.startForegroundService(context, Intent(context, SessionService::class.java)) }
                 .onFailure { Log.w("SessionService", "Could not start", it) }
         }
 
-        fun stop(context: Context) { context.stopService(Intent(context, SessionService::class.java)) }
+        fun stop(context: Context) {
+            wanted = false
+            // One that is still starting sees by itself that it isn't wanted any more
+            if (running) context.stopService(Intent(context, SessionService::class.java))
+            running = false
+        }
     }
 }

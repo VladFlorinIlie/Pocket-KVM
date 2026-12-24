@@ -51,6 +51,8 @@ fun SoundPanel(kvm: Kvm, selfView: @Composable (Modifier) -> Unit) {
     val m by kvm.media.collectAsState()
     val hw by kvm.hardware.collectAsState()
     val muted by kvm.micMuted.collectAsState()
+    val state by kvm.state.collectAsState()
+    if (state.streamer?.features?.h264 == false) return Note("Sound, microphone and camera come with H.264 video. This PiKVM has no H.264.")
     if (m.mode != VideoMode.WEBRTC) {
         Note("Sound, microphone and camera need the WebRTC video mode.")
         Buttons { Act("Switch to WebRTC", Modifier.weight(1f)) { kvm.configure { it.copy(videoMode = VideoMode.WEBRTC) } } }

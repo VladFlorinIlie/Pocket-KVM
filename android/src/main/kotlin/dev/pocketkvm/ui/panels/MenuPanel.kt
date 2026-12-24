@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pocketkvm.media.AudioRoute
+import dev.pocketkvm.data.VideoMode
 import dev.pocketkvm.session.Kvm
 import dev.pocketkvm.ui.AppSettings
 import dev.pocketkvm.ui.Act
@@ -89,7 +90,7 @@ private fun MenuPanel(kvm: Kvm, open: (Panel) -> Unit, leave: () -> Unit) {
             Act("Don't show again", Modifier.weight(1f)) { kvm.request("Alert") { acknowledgeAlert("donate") } }
         }
     }
-    Item(Icons.Filled.Headset, "Sound, microphone, camera", listOfNotNull("sound".takeIf { set.sound && m.features?.audio != false }, "microphone".takeIf { m.micLive }, "camera".takeIf { m.cameraLive }).joinToString(", ").ifEmpty { "off" }.let { if (it == "off") "All off" else "On: $it" }) { open(Panel.SOUND) }
+    Item(Icons.Filled.Headset, "Sound, microphone, camera", listOfNotNull("sound".takeIf { set.sound && m.features?.audio != false }, "microphone".takeIf { m.micLive }, "camera".takeIf { m.cameraLive }).joinToString(", ").ifEmpty { "off" }.let { if (m.mode != VideoMode.WEBRTC) "Need the WebRTC video mode" else if (it == "off") "All off" else "On: $it" }) { open(Panel.SOUND) }
     if (s.hasSwitch) {
         val sw = s.switch!!
         val i = sw.summary.activePort

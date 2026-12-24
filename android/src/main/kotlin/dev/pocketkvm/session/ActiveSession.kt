@@ -172,11 +172,15 @@ class ActiveSession(
         t != null || mac.playing != null || (open && (s.keepInBackground || calling))
     }.distinctUntilChanged()
 
+    private var shown = true
+
+    /** Called when either changes. */
     fun setVisible(visible: Boolean, keepGoing: Boolean) {
         if (!visible) input.releaseAll()
         streaming.value = visible || keepGoing
-        if (visible) session.start()
-        else if (!keepGoing) session.stop()
+        // Only on coming back. While it waits for a login or a certificate nothing may start it but the user, or it would ask PiKVM over and over
+        if (visible) { if (!shown) session.start() } else if (!keepGoing) session.stop()
+        shown = visible
     }
 
     fun close() {
@@ -302,10 +306,13 @@ class ActiveSession(
         val cr = context.contentResolver
         var name = uri.lastPathSegment?.substringAfterLast('/') ?: "image.iso"
         var size = -1L
-        cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-            if (c.moveToFirst()) {
-                c.getString(0)?.let { name = it }
-                if (!c.isNull(1)) size = c.getLong(1)
+        // Files come from other apps, and what those throw must not end this one
+        runCatching {
+            cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    c.getString(0)?.let { name = it }
+                    if (!c.isNull(1)) size = c.getLong(1)
+                }
             }
         }
         if (size < 0) size = runCatching { cr.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1

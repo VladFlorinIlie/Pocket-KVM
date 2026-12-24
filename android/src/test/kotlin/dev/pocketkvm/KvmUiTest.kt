@@ -251,6 +251,20 @@ class KvmUiTest {
         rule.onNodeWithText("Images on PiKVM").assertDoesNotExist()
     }
 
+    @Test fun `a PiKVM without H264 has no sound, and nothing to switch to`() {
+        open(Panel.SOUND) { state.value = state.value.copy(streamer = state.value.streamer!!.run { copy(features = features.copy(h264 = false)) }) }
+        rule.onNodeWithText("This PiKVM has no H.264", substring = true).assertExists()
+        tag("Switch to WebRTC").assertDoesNotExist()
+        tag("Play sound").assertDoesNotExist()
+    }
+
+    @Test fun `power has one place for its question, also with a PiKVM Switch`() {
+        open(Panel.POWER, ports = 4)
+        tag("Send Wake-on-LAN").assertExists()
+        tag("Ask before pressing").assertDoesNotExist()
+        rule.onNodeWithText("PiKVM has no power wiring", substring = true).assertDoesNotExist()
+    }
+
     @Test fun `without PiKVM's switch the drive can't be stopped`() {
         open(Panel.DRIVE)
         tag("Stop the drive").assertDoesNotExist()

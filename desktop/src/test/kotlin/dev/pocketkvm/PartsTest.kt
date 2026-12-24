@@ -213,4 +213,10 @@ class PartsTest {
         n.add(0f, 1f, 3) { x, y -> got += x to y }
         assertEquals(0 to 3, got.last())
     }
+
+    @Test fun `an emoji typed into the terminal stays whole`() {
+        val h = dev.pocketkvm.ui.panels.Halves()
+        assertEquals("a😀b", "a😀b".mapNotNull(h::join).joinToString(""))
+        assertEquals("half of one is nothing", "ab", "a\uDE00\uD83Db".mapNotNull(h::join).joinToString(""))
+    }
 }

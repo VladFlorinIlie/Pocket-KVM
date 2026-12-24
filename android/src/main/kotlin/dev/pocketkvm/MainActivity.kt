@@ -44,6 +44,7 @@ import dev.pocketkvm.media.PlayerView
 import dev.pocketkvm.media.WebRtcView
 import dev.pocketkvm.session.ActiveSession
 import dev.pocketkvm.ui.AppSettingsScreen
+import dev.pocketkvm.ui.CapturedMouse
 import dev.pocketkvm.ui.DevicesScreen
 import dev.pocketkvm.ui.EditDeviceScreen
 import dev.pocketkvm.ui.Hooks
@@ -54,6 +55,7 @@ import dev.pocketkvm.ui.ScreenArea
 import dev.pocketkvm.ui.SystemLock
 import dev.pocketkvm.ui.TextFocus
 import dev.pocketkvm.ui.keyName
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -246,19 +248,13 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    private var capturedButtons = 0
+    private val captured = CapturedMouse(
+        { x, y -> session?.input?.moveBy(x, y) }, { x, y -> session?.input?.scroll(x, y) }, { b, down -> session?.input?.button(b, down) },
+    )
 
     private fun capturedMouse(e: MotionEvent): Boolean {
-        val s = session?.takeUnless { app.lock.locked.value } ?: return false
-        s.input.moveBy(e.x, e.y)
-        if (e.actionMasked == MotionEvent.ACTION_SCROLL) {
-            s.input.scroll(e.getAxisValue(MotionEvent.AXIS_HSCROLL).toInt(), e.getAxisValue(MotionEvent.AXIS_VSCROLL).toInt())
-        }
-        for ((bit, b) in BUTTONS) {
-            val now = e.buttonState and bit != 0
-            if (now != (capturedButtons and bit != 0)) s.input.button(b, now)
-        }
-        capturedButtons = e.buttonState
+        if (session == null || app.lock.locked.value) return false
+        captured.onEvent(e)
         return true
     }
 
@@ -275,21 +271,19 @@ class MainActivity : ComponentActivity() {
                         put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                         put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Pocket KVM")
                     }
-                    val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
-                    contentResolver.openOutputStream(uri)!!.use { it.write(jpeg) }
+                    val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: throw java.io.IOException("the gallery doesn't take it")
+                    (contentResolver.openOutputStream(uri) ?: throw java.io.IOException("the gallery doesn't take it")).use { it.write(jpeg) }
                 }
                 s.notice("Screenshot saved to your gallery")
-            } catch (e: java.io.IOException) {
-                s.notice("Screenshot: ${e.message}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) { // The gallery throws other things too, for example when the storage is full
+                s.notice("Screenshot: ${e.message ?: "failed"}")
             }
         }
     }
 
     private companion object {
         val LEFT_TO_ANDROID = setOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_APP_SWITCH, KeyEvent.KEYCODE_VOLUME_MUTE)
-        val BUTTONS = listOf(
-            MotionEvent.BUTTON_PRIMARY to MouseButton.LEFT, MotionEvent.BUTTON_SECONDARY to MouseButton.RIGHT, MotionEvent.BUTTON_TERTIARY to MouseButton.MIDDLE,
-            MotionEvent.BUTTON_BACK to MouseButton.BACK, MotionEvent.BUTTON_FORWARD to MouseButton.FORWARD,
-        )
     }
 }
