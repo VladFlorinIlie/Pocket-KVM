@@ -11,6 +11,7 @@
 | Desktop: the finished program. Loads all machine code and opens the window | `scripts\check-program.ps1 <exe>`, on Linux `scripts/check-program.sh <program>` | The system it is for |
 | Both against PiKVM's real server code | `testing/run-integration.sh` | Linux, see below |
 | Desktop: with other models, from a V0 without virtual drive and H.264 to a V4 Plus, and without the add-on | `testing/run-models.sh` | Linux, see below |
+| Android app against PiKVM's server, with the add-on and without it. No emulator | `testing/run-android.sh` | Linux, Android SDK, see below |
 | The add-on's page for a browser, in Chrome | `testing/run-page.sh` | Linux, see below |
 | The add-on: random messages to its MTP program | `pikvm/kvmd-mtp/umtprd/fuzz.sh` | Linux, gcc |
 

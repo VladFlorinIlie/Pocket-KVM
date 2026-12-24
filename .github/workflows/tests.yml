@@ -101,7 +101,7 @@ jobs:
       github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name != github.repository && github.event.repository.visibility == 'public')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       ANDROID_HOME: ""
       ANDROID_SDK_ROOT: ""
@@ -131,6 +131,12 @@ jobs:
           echo "PiKVM's server: $newest" >> "$GITHUB_STEP_SUMMARY"
       - run: testing/run-integration.sh
       - run: testing/run-models.sh
+      - name: The Android app, in plain Java and not in an emulator
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0" > /dev/null || true
+          testing/run-android.sh
       - name: Check the add-on for PiKVM
         run: |
           shellcheck pikvm/kvmd-mtp/{install.sh,uninstall.sh,kvmd-mtp-ctl,kvmd-mtp-guard,umtprd/*.sh}
