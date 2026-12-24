@@ -24,7 +24,18 @@ them. The virtual drive is PiKVM's own code too, on ordinary folders,
 one of which stands for PiKVM's memory. Log in at https://localhost:8443 with `admin` / `admin`, from an app or a browser. Stop it with `testing/up.sh down`.
 
 It needs Debian or Ubuntu, also inside WSL 2, and the packages listed at the top of the script. The first start downloads and
-builds PiKVM's parts at a known version; set `KVMD_REF` and `USTREAMER_REF` to `master` to try the newest.
+builds PiKVM's parts at a known version.
+
+### When PiKVM gets an update
+
+Once a week GitHub runs these tests against the newest release of `kvmd` instead, and sends you a mail if something fails: then an update of PiKVM doesn't get along with
+the apps or the add-on. To do it at once, use **Actions › Tests › Run workflow**, or here `KVMD_REF=v4.247 testing/run-integration.sh` with the version you want. Once a new version passes, put
+it into `testing/up.sh` as the known one.
+
+This covers PiKVM's API, its switches and list for the USB port, its login check, and the virtual drive. It has no USB port and none of PiKVM's own web server configuration, so for the add-on
+also look at a real PiKVM, see [below](#by-hand-before-a-release).
+
+### What it tests
 
 `testing/run-integration.sh` tests `core` against it, which both apps use, and then the whole desktop app: colours in the picture,
 the tone in the computer's sound, a tone sent through the microphone and its silence when muted, the size and profile of every

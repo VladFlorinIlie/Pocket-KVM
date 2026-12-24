@@ -47,8 +47,10 @@ images=150 # The file exchange's stick has 128
 [ "$images" -le $((total / 5)) ] || images=$((total / 5))
 
 # Without this, a mistake that is there already would look like one of the shared folder
-nginx_works || fail "PiKVM's web server doesn't accept its present configuration. Nothing was changed"
-kvmd -m > /dev/null || fail "PiKVM doesn't accept its present configuration. Nothing was changed"
+hint=""
+[ ! -e /usr/local/bin/kvmd-mtp-uninstall ] || hint=". It may be the installed version of this add-on: run kvmd-mtp-uninstall, then this again"
+nginx_works || fail "PiKVM's web server doesn't accept its present configuration. Nothing was changed$hint"
+kvmd -m > /dev/null || fail "PiKVM doesn't accept its present configuration. Nothing was changed$hint"
 
 # Whatever goes wrong from here on, PiKVM must end up working as before
 finish() {

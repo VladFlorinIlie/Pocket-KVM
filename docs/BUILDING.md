@@ -89,7 +89,7 @@ The key's alias has to be `pocketkvm`, and key and keystore have to share the pa
 
 ## Tests and what they cost
 
-`.github/workflows/tests.yml` runs on every push and pull request, on Linux and on Windows.
+`.github/workflows/tests.yml` runs on every push and pull request, on Linux and on Windows, and once a week [against the newest PiKVM](TESTING.md#when-pikvm-gets-an-update).
 
 - **Public repository:** GitHub's standard runners are [free](https://docs.github.com/en/billing/concepts/product-billing/github-actions), Windows included, for pull requests from others too. The workflows use no larger runners, which would cost money.
 - **Private repository:** the minutes come from your own monthly allowance, and Windows minutes count more than Linux ones. Pull requests from forks are skipped.

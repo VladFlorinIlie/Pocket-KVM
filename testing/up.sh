@@ -26,10 +26,12 @@ down
 mkdir -p "$WORK" "$RUN"/{override.d,tmp,janus,mtp}
 
 fetch() { # A branch, tag or commit
-    [ -d "$WORK/$1" ] && return
+    [ "$(cat "$WORK/$1/.git/fetched" 2> /dev/null)" = "$2" ] && return
+    rm -rf "${WORK:?}/$1"
     git init -q "$WORK/$1"
     git -C "$WORK/$1" fetch -q --depth 1 "https://github.com/pikvm/$1" "$2"
     git -C "$WORK/$1" checkout -q FETCH_HEAD
+    echo "$2" > "$WORK/$1/.git/fetched"
 }
 fetch kvmd "$KVMD_REF"
 fetch ustreamer "$USTREAMER_REF"

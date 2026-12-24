@@ -1,4 +1,6 @@
-# Runs on every push and pull request.
+# Runs on every push and pull request, against the version of PiKVM's server that testing/up.sh names.
+# Once a week, and with "Run workflow", only the part with PiKVM's server runs, against its newest release: a failure then
+# means that an update of PiKVM doesn't get along with the apps or the add-on. GitHub sends you a mail about it.
 #
 # Cost: standard runners are free in public repositories, pull requests included. While the repository is private,
 # minutes come out of your own allowance, so pull requests from forks are skipped there.
@@ -9,12 +11,15 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.event.pull_request.number || github.ref }}
+  group: tests-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -93,7 +98,7 @@ jobs:
   pikvm:
     name: against PiKVM's server, and Linux
     if: >-
-      github.event_name == 'push' ||
+      github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name != github.repository && github.event.repository.visibility == 'public')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -118,6 +123,12 @@ jobs:
             pulseaudio pulseaudio-utils libgl1 libfontconfig1 libgbm1 libxtst6 libxdamage1 libxcomposite1 libxrandr2 xvfb x11-utils \
             libasound2-dev libspeexdsp-dev libopus-dev libglib2.0-dev libjansson-dev fonts-dejavu-core
           sudo systemctl stop nginx janus ttyd || true
+      - name: Take PiKVM's newest release
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          newest=$(git ls-remote --tags --refs --sort=-v:refname https://github.com/pikvm/kvmd 'v*' | head -n 1 | sed 's|.*/||')
+          echo "KVMD_REF=${newest:?}" >> "$GITHUB_ENV"
+          echo "PiKVM's server: $newest" >> "$GITHUB_STEP_SUMMARY"
       - run: testing/run-integration.sh
       - run: testing/run-models.sh
       - name: Check the add-on for PiKVM
