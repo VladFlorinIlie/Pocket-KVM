@@ -10,17 +10,19 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        // Each of these two has libraries that are nowhere else, and nothing else may come from them. "Exclusive" also means that no other server is asked
+        // for those: an error 429 from Maven Central would end the build, even though it doesn't have them.
+        exclusiveContent { // Termux's terminal emulator
+            forRepository { maven("https://jitpack.io") }
+            filter { includeGroupByRegex("com\\.termux.*") }
+        }
+        exclusiveContent { // JetBrains' terminal emulator
+            forRepository { maven("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies") }
+            filter { includeGroup("org.jetbrains.jediterm") }
+        }
         google()
         maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
-        // Only used for Termux's terminal emulator; nothing else may come from here.
-        maven("https://jitpack.io") {
-            content { includeGroupByRegex("com\\.termux.*") }
-        }
-        // Only used for JetBrains' terminal emulator
-        maven("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies") {
-            content { includeGroup("org.jetbrains.jediterm") }
-        }
     }
 }
 rootProject.name = "PocketKVM"
