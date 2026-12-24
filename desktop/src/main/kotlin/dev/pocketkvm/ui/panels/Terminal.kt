@@ -335,7 +335,7 @@ fun TerminalView(model: TerminalModel, send: (ByteArray) -> Unit, modifier: Modi
                 }
             }
             .focusable()
-            .pointerInput(model) {
+            .pointerInput(model, glyphs) {
                 fun place(x: Float, y: Float) = (x / glyphs.width).toInt().coerceIn(0, model.buffer.width - 1) to ((y / glyphs.height).toInt().coerceIn(0, model.buffer.height - 1) + scroll)
                 awaitEachGesture {
                     val d = awaitFirstDown(requireUnconsumed = false)

@@ -137,6 +137,29 @@ class ExchangeTest {
         assertEquals(false, File(folder, "precious/round").exists())
     }
 
+    @Test fun `replacing works whatever was there`() {
+        val folder = tmp.newFolder("Rig").put("x" to "file", "y/deep/a" to "folder")
+        val from = tmp.newFolder("from").put("x/b" to "folder now", "y" to "file now", "cd" to "1")
+        File(from, "cd").setReadOnly(); File(folder, "y/deep/a").setReadOnly()
+        for (n in listOf("x", "y", "cd", "cd")) Exchange.copy(File(from, n).toPath(), folder.toPath())
+        assertEquals(mapOf("x/b" to "folder now", "y" to "file now", "cd" to "1"), texts(folder))
+        repeat(2) { Exchange.swap(folder.toPath(), tmp.newFolder("back$it").put("c" to "$it").apply { File(this, "c").setReadOnly() }.toPath()) }
+        assertEquals(mapOf("c" to "1"), texts(folder))
+        File(from, "cd").setWritable(true)
+    }
+
+    @Test fun `someone who picks a link means what it leads to`() {
+        if (onWindows) return
+        val real = tmp.newFolder("real").put("in/a" to "1")
+        val folder = tmp.newFolder("Rig")
+        val link = Files.createSymbolicLink(File(tmp.root, "short").toPath(), real.toPath())
+        Exchange.copy(link, folder.toPath())
+        assertEquals(mapOf("short/in/a" to "1"), texts(folder))
+        assertEquals("nothing happened to it", mapOf("in/a" to "1"), texts(real))
+        val inside = Files.createSymbolicLink(File(tmp.root, "root").toPath(), tmp.root.toPath())
+        assertThrows(IOException::class.java) { Exchange.copy(inside, folder.toPath()) }
+    }
+
     @Test fun `the stamp notices every kind of change`() {
         val d = tmp.newFolder("Rig").put("a" to "1", "b/c" to "2")
         val seen = hashSetOf(Exchange.stamp(d.toPath()))

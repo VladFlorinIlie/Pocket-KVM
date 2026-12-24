@@ -451,7 +451,7 @@ class KvmUiTest {
     @Test fun `and started again`() {
         open(Panel.DRIVE) { withDriveSwitch(false) }
         tag("Start the drive").performScrollTo().performClick()
-        assertEquals("after asking what else is on the port", listOf("/mtp-api/state", "/api/gpio/switch?channel=mass_storage.usb0&state=1"), requests.toList())
+        assertEquals("after asking what else is on the port", listOf("/mtp-api/state", "/api/gpio/switch?channel=mass_storage.usb0&state=1&wait=1"), requests.toList())
         rule.onNodeWithText("Images on PiKVM").assertDoesNotExist()
     }
 

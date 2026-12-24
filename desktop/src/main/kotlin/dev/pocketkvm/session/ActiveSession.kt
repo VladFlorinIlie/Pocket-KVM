@@ -443,7 +443,7 @@ class ActiveSession(
             }
             if (upload) {
                 val room = settings.value.exchangeMb.toLong() shl 20
-                val stick = FatImage(folder.toFile().listFiles()?.toList().orEmpty(), room = room, label = "EXCHANGE")
+                val stick = FatImage(folder.toFile().listFiles()?.toList().orEmpty(), room = room)
                 if (stick.size > room) throw IOException("the files need ${fileSize(stick.size)}, but the stick has ${fileSize(room)}. App settings can make it bigger")
                 Exchange.tooBig(state.value.msd, place, stick.size)?.let { throw IOException(it) }
                 if (now.turn == Turn.THERE) client.setDriveConnected(false)

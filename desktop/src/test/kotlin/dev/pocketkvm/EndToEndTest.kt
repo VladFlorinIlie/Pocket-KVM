@@ -578,6 +578,13 @@ class EndToEndTest {
         assertEquals("folders are joined", setOf("deep", "c.txt"), File(share, "folder/in").list()!!.toSet())
         s.sharedPath.value = emptyList()
 
+        // Windows can't tell these from what is there
+        s.addToShared(listOf(File(tmp.newFolder(), "FOLDER").apply { resolve("IN").mkdirs(); resolve("B.TXT").writeText("newest"); resolve("IN/C.TXT").writeText("C"); resolve("IN/more").writeText("m") })); shareDone("not replaced")
+        assertEquals("one folder", listOf("folder"), share.list()!!.filter { it.equals("folder", true) })
+        assertEquals("newest", File(share, "folder/b.txt").readText())
+        assertEquals("C", File(share, "folder/in/c.txt").readText())
+        assertEquals(setOf("deep", "c.txt", "more"), File(share, "folder/in").list()!!.toSet())
+
         // Back out, with names that the other computer thought up
         File(share, "theirs").apply { mkdir(); resolve("..\\up.txt").writeText("1"); resolve("CON").writeText("2"); resolve("a:b?.txt").writeText("3"); resolve("A").writeText("4"); resolve("a").writeText("5"); resolve("sub").mkdir(); resolve("sub/.env").writeText("6") }
         val to = tmp.newFolder("to here")

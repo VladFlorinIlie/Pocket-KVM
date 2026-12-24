@@ -118,4 +118,26 @@ class SocketTest {
         assertTrue("no picture", started.await(15, TimeUnit.SECONDS))
         job.cancel()
     }
+
+    @Test fun `the USB cable is always plugged in again`() = runBlocking {
+        val switched = LinkedBlockingQueue<String>()
+        var off = MockResponse.Builder().body("""{"ok":true,"result":{}}""").headersDelay(1, TimeUnit.SECONDS).build()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val state = request.url.queryParameter("state") ?: return MockResponse(body = """{"ok":true,"result":{}}""")
+                switched += state
+                return if (state == "0") off else MockResponse(body = """{"ok":true,"result":{}}""")
+            }
+        }
+        server.start()
+        val client = KvmClient(server.url("/"))
+        val job = scope.launch { client.plugDriveIn(false, "usb") }
+        assertEquals("0", switched.poll(5, TimeUnit.SECONDS))
+        job.cancel() // While PiKVM is turning it off
+        assertEquals("1", switched.poll(6, TimeUnit.SECONDS))
+        job.join()
+        off = MockResponse(code = 502) // Its answer got lost
+        assertTrue(runCatching { client.plugDriveIn(true, "usb") }.isFailure)
+        assertEquals(listOf("0", "1"), switched.toList())
+    }
 }

@@ -39,13 +39,20 @@ class WholeScreen(private val window: Window) {
         before = null
         val u = User32.INSTANCE
         val hwnd = handle() ?: return
+        val monitor = u.MonitorFromWindow(hwnd, WinUser.MONITOR_DEFAULTTONEAREST)
         // Only the frame goes back: the window may have been hidden or shown in the meantime
         u.SetWindowLong(hwnd, WinUser.GWL_STYLE, u.GetWindowLong(hwnd, WinUser.GWL_STYLE) or (old.style and FRAME))
         u.SetWindowLong(hwnd, WinUser.GWL_EXSTYLE, u.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE) or (old.extended and EDGES))
         u.SetWindowPos(hwnd, null, 0, 0, 0, 0, KEEP_ORDER or WinUser.SWP_NOMOVE or WinUser.SWP_NOSIZE or WinUser.SWP_FRAMECHANGED)
         old.place.showCmd = WinUser.SW_SHOWNORMAL
         u.SetWindowPlacement(hwnd, old.place)
-        if (old.maximized) u.ShowWindow(hwnd, WinUser.SW_SHOWMAXIMIZED)
+        if (old.maximized) {
+            // It gets maximized on the screen it is on, and its ordinary place may be on another one than it was maximized on
+            val screen = WinUser.MONITORINFO()
+            if (u.MonitorFromWindow(hwnd, WinUser.MONITOR_DEFAULTTONEAREST) != monitor && u.GetMonitorInfo(monitor, screen).booleanValue())
+                screen.rcWork.run { u.SetWindowPos(hwnd, null, left, top, 0, 0, KEEP_ORDER or WinUser.SWP_NOSIZE) }
+            u.ShowWindow(hwnd, WinUser.SW_SHOWMAXIMIZED)
+        }
         u.RedrawWindow(hwnd, null, null, WinDef.DWORD((WinUser.RDW_FRAME or WinUser.RDW_INVALIDATE).toLong()))
     }
 

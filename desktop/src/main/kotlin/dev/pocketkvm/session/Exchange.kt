@@ -3,6 +3,7 @@ package dev.pocketkvm.session
 import dev.pocketkvm.core.MsdImage
 import dev.pocketkvm.core.MsdState
 import dev.pocketkvm.data.ExchangeNote
+import dev.pocketkvm.data.onWindows
 import dev.pocketkvm.ui.size as fileSize
 import java.io.File
 import java.io.IOException
@@ -13,6 +14,7 @@ import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.DosFileAttributeView
 import java.security.MessageDigest
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
@@ -128,12 +130,11 @@ object Exchange {
      * Puts what is in [fresh] into [folder]. What was there moves to [before]. The folder itself stays, since it may be open in a window.
      * All or nothing: a file that is in use elsewhere stops it, and then everything goes back to its place.
      */
-    @OptIn(ExperimentalPathApi::class)
     fun swap(folder: Path, fresh: Path) {
         val old = before(folder)
         Files.createDirectories(folder)
         // Whoever puts a link here doesn't mean to have its target emptied
-        if (Files.exists(old, LinkOption.NOFOLLOW_LINKS)) try { old.deleteRecursively() } catch (_: IOException) { throw IOException("a file in \"${old.name}\" is open in another program") }
+        if (Files.exists(old, LinkOption.NOFOLLOW_LINKS)) try { remove(old) } catch (_: IOException) { throw IOException("a file in \"${old.name}\" is open in another program") }
         Files.createDirectories(old)
         val moved = ArrayList<Pair<Path, Path>>()
         fun move(from: Path, to: Path) { Files.move(from, to); moved += from to to }
@@ -148,16 +149,37 @@ object Exchange {
 
     private fun inside(p: Path): List<Path> = Files.newDirectoryStream(p).use { it.toList() }
 
-    /** Copies a file or folder into [folder]. What is there with the same name is replaced. */
-    fun copy(from: Path, folder: Path) {
+    /** Windows doesn't let anybody replace or delete a read-only file, and everything from a CD is one. */
+    private fun unlock(p: Path) { runCatching { Files.getFileAttributeView(p, DosFileAttributeView::class.java, LinkOption.NOFOLLOW_LINKS)?.setReadOnly(false) } }
+
+    @OptIn(ExperimentalPathApi::class)
+    private fun remove(p: Path) {
+        if (onWindows) { unlock(p); walk(p) { f, _ -> unlock(f) } }
+        p.deleteRecursively()
+    }
+
+    private fun put(from: Path, to: Path) {
+        if (Files.isDirectory(to, LinkOption.NOFOLLOW_LINKS)) remove(to) else if (onWindows) unlock(to)
+        Files.copy(from, to, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
+        if (onWindows) unlock(to)
+    }
+
+    private fun putFolder(to: Path) {
+        if (Files.exists(to, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(to)) remove(to)
+        Files.createDirectories(to)
+    }
+
+    /** Copies a file or folder into [folder]. What is there with the same name is replaced. Someone who picks a link means what it leads to. */
+    fun copy(picked: Path, folder: Path) {
+        val from = if (Files.isSymbolicLink(picked)) picked.toRealPath() else picked
         if (from.toAbsolutePath().normalize().startsWith(folder.toAbsolutePath().normalize())) return
         if (folder.toAbsolutePath().normalize().startsWith(from.toAbsolutePath().normalize())) throw IOException("${from.name} contains the exchange folder itself")
-        val top = folder.resolve(from.name)
-        if (Files.isRegularFile(from)) { Files.copy(from, top, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES); return }
-        Files.createDirectories(top)
+        val top = folder.resolve(picked.name)
+        if (Files.isRegularFile(from)) { put(from, top); return }
+        putFolder(top)
         walk(from) { p, a ->
             val to = top.resolve(from.relativize(p).toString())
-            if (a.isDirectory) Files.createDirectories(to) else Files.copy(p, to, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
+            if (a.isDirectory) putFolder(to) else put(p, to)
         }
     }
 

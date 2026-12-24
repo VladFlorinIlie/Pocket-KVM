@@ -35,6 +35,7 @@ class BackgroundTest {
     private val app = ApplicationProvider.getApplicationContext<PocketApp>()
 
     private fun pass(ms: Long) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) } }
+    private fun until(what: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!what() && System.currentTimeMillis() < end) pass(20) }
 
     @Test fun `a refused login is asked once, also with keep in background on`() {
         val asked = AtomicInteger()
@@ -45,12 +46,13 @@ class BackgroundTest {
             app.devices.save(Device(id = "a", address = server.url("/").toString()))
             app.setVisible(true)
             app.openSession("a")
-            pass(2500)
+            until { app.session.value?.link?.value is Link.NeedsLogin }
+            pass(1500) // Long enough for another try, which must not come
             assertTrue("${app.session.value!!.link.value}", app.session.value!!.link.value is Link.NeedsLogin)
             assertEquals("a check and one login", 2, asked.get())
             // Coming back to the app is worth another try
             app.setVisible(false); pass(300)
-            app.setVisible(true); pass(1000)
+            app.setVisible(true); until { asked.get() >= 4 }; pass(700)
             assertEquals(4, asked.get())
             app.closeSession(); pass(100)
         }

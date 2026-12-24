@@ -74,7 +74,9 @@ class FatStickTest {
 
     @Test fun `a stick with room is as big as asked for, and may be empty`() {
         for (mb in listOf(64L, 128L, 256L, 300L, 1024L, 4096L)) {
-            val i = FatImage(emptyList(), room = mb shl 20, label = "EXCHANGE")
+            val i = FatImage(emptyList(), room = mb shl 20)
+            val start = i.open().use { s -> String(s.readNBytes(4 shl 20), Charsets.ISO_8859_1) }
+            assertTrue("the name says nothing about where it is from", "USB DRIVE  FAT32" in start && !start.contains("kvm", ignoreCase = true) && !start.contains("exchange", ignoreCase = true))
             assertTrue("$mb MB: ${i.size}", i.size <= mb shl 20 && i.size > (mb shl 20) - 100_000)
         }
         val out = empty()

@@ -25,7 +25,7 @@ import java.time.ZonedDateTime
  */
 class FatImage(
     sources: List<File>, private val now: Instant = Instant.now(), private val zone: ZoneId = ZoneId.systemDefault(),
-    private val room: Long = 0, private val label: String = "POCKETKVM",
+    private val room: Long = 0,
 ) {
     /** A file or folder. [name] is valid and unique in its folder. */
     private class Node(val name: String, val short: ByteArray, val file: File, val children: List<Node>?, val bytes: Long, val changed: Instant) {
@@ -40,7 +40,8 @@ class FatImage(
     private val plain = ArrayList<Node>().also { all -> fun add(l: List<Node>) { l.forEach { if (it.children == null) all += it else add(it.children) } }; add(top) }
 
     val fileCount: Int get() = plain.size
-    private val name = label.take(11).padEnd(11)
+    /** What the other computer calls the stick. */
+    private val name = "USB DRIVE".padEnd(11)
     /** What the files take up by themselves. */
     val contentBytes: Long = plain.sumOf { it.bytes }
 

@@ -233,9 +233,10 @@ class KvmClient(val base: HttpUrl, pin: String? = null, builder: OkHttpClient.Bu
     suspend fun plugDriveIn(cdrom: Boolean, cable: String?) {
         setDriveConnected(true)
         if (cable == null || seenAsCd == cdrom) return
-        gpioSwitch(cable, false)
+        // From here on nobody may stop it: PiKVM can have turned the cable off already when it is cancelled, or when its answer gets lost
         withContext(NonCancellable) {
-            delay(1500)
+            val refused = try { gpioSwitch(cable, false); null } catch (e: Exception) { e }
+            if (refused == null) delay(1500)
             // Whatever happens, the computer must get its keyboard back
             var last: Exception? = null
             for (i in 1..8) {
@@ -244,6 +245,7 @@ class KvmClient(val base: HttpUrl, pin: String? = null, builder: OkHttpClient.Bu
                 delay(700)
             }
             last?.let { throw KvmException(500, "PiKVM's USB cable is still off. Turn it on under Keyboard and mouse. (${it.message})") }
+            refused?.let { throw it }
         }
         seenAsCd = cdrom
     }
@@ -258,7 +260,14 @@ class KvmClient(val base: HttpUrl, pin: String? = null, builder: OkHttpClient.Bu
         // Most have no add-on that could count, and nothing about it may keep the drive from starting
         val port = try { withTimeoutOrNull(3000) { folder.port() } } catch (_: IOException) { null }
         port?.drive?.let { if (!it.plugged) port.refusal(it)?.let { why -> throw KvmException(409, why) } }
-        gpioSwitch(DRIVE_SWITCH, true)
+        withContext(NonCancellable) {
+            try { gpioSwitch(DRIVE_SWITCH, true, wait = true) } catch (e: Exception) {
+                // When the kernel refuses, the whole port is off. Hiding the drive again turns it on. A clear no from PiKVM changed nothing
+                if (e is KvmException && e.status < 500) throw e
+                runCatching { gpioSwitch(DRIVE_SWITCH, false, wait = true) }
+                throw if (e is KvmException) IOException("PiKVM couldn't start the drive, and its log says why. There may be no room on its USB port") else e
+            }
+        }
     }
     suspend fun stopDrive(connected: Boolean) { if (connected) setDriveConnected(false); gpioSwitch(DRIVE_SWITCH, false) }
 

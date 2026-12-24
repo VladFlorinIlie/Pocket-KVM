@@ -145,4 +145,11 @@ class UsbPortTest {
             assertEquals("$a", listOf("+mass_storage.usb0"), did.toList())
         }
     }
+
+    @Test fun `without the add-on too, a drive that the kernel refuses doesn't cost the keyboard`() = runBlocking {
+        addOn = false; functions = listOf(keys, mouse, drive.copy(plugged = false)); broken = setOf("mass_storage.usb0")
+        assertTrue("couldn't start the drive" in fails { client.startDrive() })
+        assertEquals(listOf("+mass_storage.usb0", "-mass_storage.usb0"), did.toList())
+        assertFalse(portOff)
+    }
 }

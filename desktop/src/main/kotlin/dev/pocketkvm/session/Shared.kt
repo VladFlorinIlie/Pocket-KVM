@@ -37,33 +37,44 @@ class Shared(client: KvmClient) : SharedLook {
     suspend fun add(files: List<File>, into: List<String>, progress: (Long, Long) -> Unit): Int {
         val job = currentCoroutineContext()
         val all = ArrayList<Up>()
-        fun walk(from: List<Path>, path: List<String>, depth: Int) {
+        fun walk(from: List<Pair<String, Path>>, path: List<String>, depth: Int) {
             val names = HashSet<String>()
-            for (p in from) {
+            for ((name, p) in from) {
                 job.ensureActive()
-                val to = path + SharedFolder.safeName(p.fileName.toString(), names)
+                val to = path + SharedFolder.safeName(name, names)
                 val changed = runCatching { Files.getLastModifiedTime(p).toInstant() }.getOrNull()
                 when {
                     Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS) -> all += Up(to, p, Files.size(p), changed)
                     Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS) -> {
                         if (depth >= DEEPEST) throw IOException(TOO_DEEP)
                         all += Up(to, null, 0, changed)
-                        walk(Files.newDirectoryStream(p).use { s -> s.sortedBy { it.fileName.toString() } }, to, depth + 1)
+                        walk(Files.newDirectoryStream(p).use { s -> s.map { it.fileName.toString() to it }.sortedBy { it.first } }, to, depth + 1)
                     }
                 }
             }
         }
         // Someone who picks a link means what it leads to
-        withContext(kotlinx.coroutines.Dispatchers.IO) { walk(files.map { f -> f.toPath().let { if (Files.isSymbolicLink(it)) it.toRealPath() else it } }, into, 0) }
+        withContext(kotlinx.coroutines.Dispatchers.IO) { walk(files.map { f -> f.name to f.toPath().let { if (Files.isSymbolicLink(it)) it.toRealPath() else it } }, into, 0) }
         if (all.size > MOST_ITEMS) throw IOException("that are more than $MOST_ITEMS files. Pack them into one first")
         val total = all.sumOf { it.size }
         val now = view(into) ?: throw IOException(if (into.isEmpty() || view(emptyList()) == null) UsbControl.NO_ADD_ON else "the folder it goes into is gone")
         // A file that takes the place of another needs room for both until it is there
         if (total > now.free) throw IOException("${fileSize(total)} don't fit. The shared folder has ${fileSize(now.free)} free")
+        // PiKVM tells "A" from "a", but Windows can't have both. So what is there keeps its name, also in the folders that are there
+        val places = hashMapOf(into to into)
+        val there = hashMapOf(into to now.items)
         var before = 0L
         progress(0, total)
         for (u in all) {
-            if (u.file == null) folder.makeFolder(u.path) else folder.put(u.path, u.size, u.changed, { Files.newInputStream(u.file) }) { progress(before + it, total) }
+            val place = places.getValue(u.path.dropLast(1))
+            val same = there[place].orEmpty().filter { it.name.equals(u.path.last(), ignoreCase = true) }
+            val old = same.firstOrNull { it.name == u.path.last() } ?: same.firstOrNull()
+            val to = place + (old?.name ?: u.path.last())
+            if (u.file == null) {
+                folder.makeFolder(to)
+                places[u.path] = to
+                if (old != null) there[to] = view(to)?.items.orEmpty()
+            } else folder.put(to, u.size, u.changed, { Files.newInputStream(u.file) }) { progress(before + it, total) }
             before += u.size
         }
         return all.count { it.file != null }
